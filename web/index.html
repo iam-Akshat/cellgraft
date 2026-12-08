@@ -14,6 +14,7 @@
     </div>
     <nav class="tabs">
       <button class="tab active" data-view="story">Interactive Story</button>
+      <button class="tab tab-live" data-view="live">Live Simulator</button>
       <button class="tab" data-view="explore">Live Cypher 25 Console</button>
     </nav>
     <div id="status-pill" class="status-pill">Loading Relate WASM…</div>
@@ -73,6 +74,14 @@
             <span id="hero-caption-text">Loading live Relate 1.5.0 WebAssembly graph…</span>
             <span id="hero-stage-ms" class="stage-ms"></span>
           </div>
+        </div>
+
+        <div class="live-cta-strip">
+          <div>
+            <strong>Want to test a real PPI-inhibitor drug or edgetic mutation?</strong>
+            <span>Search any of 19,881 human genes, click edges to snip them, and run CellGemma live on a serverless L4 GPU with instant Relate WASM write-back.</span>
+          </div>
+          <button class="btn-live-cta" data-open-live="hspa5_snip3">Try it live: Snip any gene's edges &rarr;</button>
         </div>
 
         <div id="kpi-strip" class="kpi-strip"></div>
@@ -276,6 +285,14 @@
             <div id="hspa5-pills" class="pill-list"></div>
           </div>
         </div>
+
+        <div class="live-cta-strip" style="margin-top:18px;">
+          <div>
+            <strong>Reproduce this 3-wire snip live—or edit any other human gene's network</strong>
+            <span>Cut any protein-protein edge (like <code>MDM2–TP53</code> or <code>MYC–MAX</code>) and score the live CellGemma response against 2,058 Replogle K562 wet-lab screens.</span>
+          </div>
+          <button class="btn-live-cta" data-open-live="hspa5_snip3">Try it live: Snip any gene's edges &rarr;</button>
+        </div>
       </section>
 
       <!-- ACT IV: Unscreened Genes + Cypher 25 QPP + Honest Lie Detector -->
@@ -348,7 +365,278 @@
       </section>
     </div>
 
-    <!-- TAB 2: Live Arbitrary Cypher 25 Console -->
+    <!-- TAB 2: Live Edgetic / PPI-Drug Simulator -->
+    <div id="view-live" class="hidden">
+      <section class="chapter live-hero-card">
+        <div class="chapter-head">
+          <div>
+            <div class="chapter-num">Live Edgetic / PPI-Drug Simulator · Serverless Modal L4 GPU × Relate 1.5.0 WASM</div>
+            <h3>Snip any protein-protein edge across 19,881 human genes and watch the virtual cell respond live</h3>
+          </div>
+          <div class="head-actions">
+            <span id="live-backend-pill" class="ms-tag">Checking backend…</span>
+            <button id="live-settings-toggle" class="btn-ghost" type="button">Endpoint Settings</button>
+          </div>
+        </div>
+        <div class="story-voice" style="margin-bottom:14px;">
+          Browsing all <strong>19,881 human genes</strong> and editing STRING ego-graphs runs on a lightweight CPU API (<strong>$0 GPU cost</strong>).
+          Clicking <strong>Simulate Edited Graph</strong> runs <code>google/cellgemma-e4b</code> live on an on-demand NVIDIA L4 GPU,
+          scores against all <strong>2,058 Replogle K562 CRISPR screens</strong>, and writes the live <code>(:Run {group:'live_surgery'})</code>
+          straight into your browser's <strong>Relate 1.5.0 WebAssembly</strong> graph for instant Cypher 25 QPP bridge tracing and session diffing.
+        </div>
+
+        <!-- Editable Modal Endpoint Settings -->
+        <div id="live-settings-panel" class="live-settings hidden">
+          <label for="live-api-url">Modal Backend Base URL:</label>
+          <input id="live-api-url" type="text" placeholder="https://iam-akshat--cellgraft-live-web.us-east.modal.run" />
+          <button id="live-api-save" class="btn-ghost" type="button">Save &amp; Ping</button>
+          <button id="live-api-reset" class="btn-ghost" type="button">Reset Default</button>
+          <span id="live-api-health-msg" class="live-health-msg"></span>
+        </div>
+
+        <!-- 1-Click Edgetic Presets -->
+        <div class="live-presets-label">1-Click Edgetic &amp; PPI-Drug Presets</div>
+        <div id="live-presets" class="preset-strip">
+          <button class="preset-btn" data-preset="hspa5_snip3">
+            <span class="p-tag">Attractor Flip</span>
+            <strong>HSPA5 · Snip 3 UPR Sensors</strong>
+            <small>Blindfolded OR1A1 · cut EIF2AK3, ATF6, ERN1</small>
+          </button>
+          <button class="preset-btn" data-preset="mdm2_tp53">
+            <span class="p-tag">Nutlin-3a PPI</span>
+            <strong>MDM2 · Disrupt MDM2–TP53</strong>
+            <small>Unscreened gene · cut TP53 edge</small>
+          </button>
+          <button class="preset-btn" data-preset="myc_max">
+            <span class="p-tag">Oncology TF</span>
+            <strong>MYC · Disrupt MYC–MAX</strong>
+            <small>Replogle target · cut MAX dimer edge</small>
+          </button>
+          <button class="preset-btn" data-preset="psmb8_edit">
+            <span class="p-tag">Unscreened</span>
+            <strong>PSMB8 · Immunoproteasome Edit</strong>
+            <small>Unscreened · full 20-partner web</small>
+          </button>
+          <button class="preset-btn" data-preset="cdk1_graft_hspa5">
+            <span class="p-tag">Brain Transplant</span>
+            <strong>CDK1 &larr; Graft HSPA5 Web</strong>
+            <small>Display CDK1 · full HSPA5 ER-chaperone web</small>
+          </button>
+        </div>
+
+        <!-- 19,881-Gene Search Bar -->
+        <div class="live-search-row">
+          <div class="live-search-box">
+            <label for="live-gene-search">Search 19,881 human genes:</label>
+            <div class="search-input-wrap">
+              <input id="live-gene-search" type="text" placeholder="Type any gene symbol (e.g. HSPA5, MDM2, MYC, TP53, PSMB8, BRCA1)…" autocomplete="off" />
+              <div id="live-search-dropdown" class="search-dropdown hidden"></div>
+            </div>
+          </div>
+          <div id="live-gene-meta" class="live-gene-meta"></div>
+        </div>
+      </section>
+
+      <!-- Main Split Workbench: Click-to-Snip SVG (Left) + Live Results & Diff (Right) -->
+      <section class="chapter">
+        <div class="split-grid equal">
+          <!-- Left: Interactive Click-to-Snip Dark Ego-Graph -->
+          <div>
+            <div class="svg-card-dark">
+              <div class="svg-card-head">
+                <span id="live-svg-title">Click any spoke edge or partner node to snip / restore</span>
+                <span id="live-svg-stats">0 edges</span>
+              </div>
+              <svg id="live-svg" viewBox="0 0 500 390" aria-label="Interactive click-to-snip ego-subgraph"></svg>
+              <div class="legend-row">
+                <span><i class="legend-dot" style="background:#38d9a9"></i>Active partner (click to snip)</span>
+                <span><i class="legend-dot" style="background:#ff6b6b"></i>Snipped edge (✕)</span>
+                <span><i class="legend-dot" style="background:#63b3ed"></i>Custom rewired partner</span>
+              </div>
+            </div>
+
+            <!-- Workbench Controls -->
+            <div class="live-controls-card">
+              <div class="live-ctrl-grid">
+                <div class="ctrl-field">
+                  <label for="live-disp-mode">Display Name (Identity)</label>
+                  <div class="disp-row">
+                    <select id="live-disp-mode">
+                      <option value="real">Real Gene Name</option>
+                      <option value="or1a1">Blindfolded (OR1A1)</option>
+                      <option value="custom">Custom Name…</option>
+                    </select>
+                    <input id="live-disp-custom" type="text" class="hidden" placeholder="e.g. CDK1" />
+                  </div>
+                </div>
+                <div class="ctrl-field">
+                  <label for="live-cell-idx">K562 Control Cell</label>
+                  <select id="live-cell-idx">
+                    <option value="0">Cell 0 (Primary benchmark)</option>
+                    <option value="1">Cell 1 (Robustness replicate)</option>
+                    <option value="2">Cell 2 (Robustness replicate)</option>
+                    <option value="3">Cell 3 (Robustness replicate)</option>
+                    <option value="4">Cell 4 (Robustness replicate)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="ctrl-field" style="margin-top:10px;">
+                <label for="live-add-partner">Rewire Graph: Add Custom Partner Edge</label>
+                <div class="rewire-row">
+                  <input id="live-add-partner" type="text" placeholder="Add gene symbol (e.g. TP53, ATF4)…" />
+                  <button id="live-btn-add-partner" class="btn-ghost" type="button">+ Add Wire</button>
+                  <button id="live-btn-reset-edges" class="btn-ghost" type="button">Reset Edges</button>
+                </div>
+                <div id="live-extra-chips" class="pill-list"></div>
+              </div>
+
+              <div class="live-action-row">
+                <button id="live-btn-baseline" class="btn-secondary" type="button">Run Baseline (All Edges)</button>
+                <button id="live-btn-simulate" class="btn-primary btn-sim-main" type="button">Simulate Edited Graph (Live GPU)</button>
+              </div>
+
+              <div id="live-status-bar" class="live-status-bar hidden">
+                <span class="live-spinner"></span>
+                <span id="live-status-text">Submitting to Modal…</span>
+                <span id="live-status-elapsed" class="num">0s</span>
+              </div>
+              <div id="live-err-box" class="error-msg" style="margin-top:8px;"></div>
+            </div>
+          </div>
+
+          <!-- Right: Trust Gauge, Wet-Lab Phenocopies, Alarms & Before/After Diff -->
+          <div>
+            <div id="live-empty-results" class="live-empty-card">
+              <div class="empty-kicker">Ready to Simulate</div>
+              <h4>Pick a preset or snip edges on the left, then click <em>Simulate Edited Graph</em></h4>
+              <p>
+                Tip: Try <strong>Run Baseline (All Edges)</strong> first, then snip a key interaction (like <code>EIF2AK3, ATF6, ERN1</code> on <code>HSPA5</code>
+                or <code>TP53</code> on <code>MDM2</code>) and run <strong>Simulate Edited Graph</strong> to unlock the live
+                <strong>Before vs After Side-by-Side Diff</strong>!
+              </p>
+              <p style="font-size:12px;color:var(--ink-muted);margin-bottom:0;">
+                Cold GPU boots take ~45–90s while loading <code>google/cellgemma-e4b</code> onto an L4 GPU; subsequent warm runs complete in ~25–50s.
+              </p>
+            </div>
+
+            <div id="live-results-panel" class="hidden">
+              <!-- 1. Trust / Hallucination Gauge -->
+              <div id="live-trust-card" class="trust-card">
+                <div class="trust-top">
+                  <div>
+                    <div class="trust-kicker">Hallucination / Baseline-Drift Detector (KG Specificity)</div>
+                    <div id="live-trust-verdict" class="trust-verdict">—</div>
+                  </div>
+                  <div id="live-trust-score" class="trust-score">—</div>
+                </div>
+                <div class="trust-track"><div id="live-trust-bar" class="trust-fill" style="width:0%"></div></div>
+                <div id="live-trust-sub" class="trust-sub"></div>
+              </div>
+
+              <!-- 2. Headline Metrics + Alarm Bars -->
+              <div class="live-kpi-grid" id="live-result-kpis"></div>
+
+              <div class="live-alarms-box">
+                <div class="meter-row">
+                  <span><strong>Alarm A:</strong> ISR / CHOP</span>
+                  <div class="meter-track"><div id="live-bar-isr" class="meter-fill isr" style="width:0%"></div></div>
+                  <span id="live-lbl-isr" class="num">0/4</span>
+                </div>
+                <div class="meter-row">
+                  <span><strong>Alarm B:</strong> ER / UPR</span>
+                  <div class="meter-track"><div id="live-bar-upr" class="meter-fill upr" style="width:0%"></div></div>
+                  <span id="live-lbl-upr" class="num">0/7</span>
+                </div>
+                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:8px;">Top 20 predicted UP alarm genes (teal = UPR, amber = ISR):</div>
+                <div id="live-top-up-pills" class="pill-list"></div>
+              </div>
+
+              <!-- 3. Before vs After Side-by-Side Diff -->
+              <div id="live-diff-card" class="live-diff-card hidden">
+                <div class="diff-head">
+                  <strong>Before vs After Edgetic Diff</strong>
+                  <span id="live-diff-meta" class="ms-tag"></span>
+                </div>
+                <div id="live-diff-deltas" class="diff-deltas"></div>
+                <div class="diff-cols">
+                  <div>
+                    <div class="diff-col-title gained">Newly Activated Alarms (Top-20 UP)</div>
+                    <div id="live-diff-gained" class="pill-list"></div>
+                  </div>
+                  <div>
+                    <div class="diff-col-title lost">Silenced Alarms (Dropped from Top-20 UP)</div>
+                    <div id="live-diff-lost" class="pill-list"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 4. Top Wet-Lab Phenocopies -->
+              <div style="margin-top:14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <strong style="font-size:13px;">Top Wet-Lab Phenocopies (vs 2,058 Replogle K562 Screens)</strong>
+                  <span id="live-wasm-write-ms" class="ms-tag"></span>
+                </div>
+                <div id="live-tbl-pheno" class="table-wrap"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live Cypher 25 QPP Causal Bridge + Session Lab Notebook -->
+      <section class="chapter">
+        <div class="split-grid equal">
+          <div>
+            <div class="chapter-head" style="margin-bottom:10px;">
+              <div>
+                <div class="chapter-num">Live Relate 1.5.0 WASM · Cypher 25 QPP</div>
+                <h3 style="font-size:20px;">1–3 Hop STRING Causal Bridge (Live Run)</h3>
+              </div>
+              <div class="head-actions">
+                <span id="live-bridge-ms" class="ms-tag">Waiting for run…</span>
+                <button class="btn-ghost" data-toggle-cypher="cypher-live-bridge">Show Cypher</button>
+              </div>
+            </div>
+            <pre id="cypher-live-bridge" class="cypher-box"></pre>
+            <div class="svg-card-dark" style="margin-bottom:10px;">
+              <div class="svg-card-head">
+                <span id="live-bridge-title">Run a simulation to trace 1–3 hop STRING bridges in Relate WASM</span>
+                <span id="live-bridge-count"></span>
+              </div>
+              <svg id="live-bridge-svg" viewBox="0 0 480 265" aria-label="Live Cypher 25 QPP causal bridge graph"></svg>
+            </div>
+            <details class="data-drawer">
+              <summary>Inspect raw Cypher 25 bridge rows</summary>
+              <div class="drawer-body">
+                <div id="live-tbl-bridge" class="table-wrap"></div>
+              </div>
+            </details>
+          </div>
+
+          <div>
+            <div class="chapter-head" style="margin-bottom:10px;">
+              <div>
+                <div class="chapter-num">Session Lab Notebook · Stored in Relate WASM</div>
+                <h3 style="font-size:20px;">Live Runs Written to Graph This Session</h3>
+              </div>
+              <div class="head-actions">
+                <span id="live-notebook-count" class="ms-tag">0 runs</span>
+                <button id="live-btn-export-cypher" class="btn-ghost" type="button" disabled>Export Cypher Replay</button>
+              </div>
+            </div>
+            <p style="font-size:13px;color:var(--ink-muted);margin:0 0 10px;">
+              Every live GPU simulation is persisted via Cypher <code>MERGE</code>/<code>CREATE</code> into your browser's live
+              Relate WASM store (<code>:Run {group: 'live_surgery'}</code>). Click any row to inspect it, or query it directly in the
+              <strong>Live Cypher 25 Console</strong> tab!
+            </p>
+            <div id="live-tbl-notebook" class="table-wrap"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 3: Live Arbitrary Cypher 25 Console -->
     <div id="view-explore" class="hidden">
       <section class="chapter">
         <div class="chapter-head">

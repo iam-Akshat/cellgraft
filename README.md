@@ -25,6 +25,34 @@ python3 -m http.server -d web 8000                       # Relate 1.5.0 WebAssem
 
 **AI assistants (MCP):** `.mcp.json` runs `uv run --extra mcp cellgraft mcp`, exposing `schema`, `cypher`, and all 16 named questions read-only over stdio (`--notes` enables writable `(:Note)-[:ABOUT]->(:Gene)` annotations).
 
+## Live Edgetic / PPI-Drug Simulator
+
+The **`Live Simulator`** tab in `web/` turns CellGraft into an interactive edgetic / protein-protein-interaction (PPI) drug simulator across all **19,881 human STRING ego-genes**—pre-wired to a serverless split CPU+GPU Modal backend (`backend/modal_app.py`) with **$0 idle cost** (`min_containers=0`, `scaledown_window=180` on the L4 GPU class):
+
+- **Split CPU + GPU architecture (`modal.App("cellgraft-live")`):**
+  - **CPU web API (`0.5 vCPU`, `$0` GPU while browsing):** `GET /health`, `GET /genes?q=&limit=20` (instant search across 19,881 genes), `GET /gene/{symbol}` (20 STRING partners + induced inter-partner edges), `POST /simulate/start` + `GET /simulate/{call_id}` (async submit-then-poll so cold starts never hit HTTP timeouts), and `POST /simulate` (sync wrapper once warm).
+  - **On-demand L4 GPU engine (`CellGemmaEngine`):** caches `google/cellgemma-e4b` weights on Modal volume `cellgraft-hf-cache` (`/cache/hf`), builds the exact induced ego-subgraph prompt from `pipeline/run_phase1.py`, runs greedy decoding (`max_new_tokens=384`, ~29 s warm on L4), and scores against all **2,058 Replogle K562** wet-lab targets (`direct_rank`, `hop1_rank`, `cos_truth`, `cos_vs_null`, `kg_specificity`, and canonical ISR/UPR alarm counts).
+- **Interactive Browser Workbench + Live Relate WASM Write-Back:**
+  - **5 one-click edgetic presets:** `HSPA5` (snip 3 UPR sensors `EIF2AK3/ATF6/ERN1`), `MDM2` (disrupt `MDM2–TP53`), `MYC` (disrupt `MYC–MAX`), `PSMB8` (unscreened immunoproteasome), and `CDK1 ← Graft HSPA5 Web`.
+  - Click any spoke edge or partner node to snip/restore it (updating surviving inter-partner clique chords live) or rewire a custom partner edge.
+  - Every live GPU result is written directly into the browser's live **Relate 1.5.0 WebAssembly** store (`(:Run {group: 'live_surgery'})` + `:INCLUDED_NBR`, `:DROPPED_NBR`, `:PRED_UP`, `:PRED_DOWN`, `:PHENOCOPIES`), powering the **KG Specificity Trust Gauge**, **Before-vs-After Diff**, **live Cypher 25 QPP 1–3 hop causal bridge SVG**, and **Session Lab Notebook** with **Export Cypher Replay**.
+
+```bash
+# Deploy backend (requires Modal volumes cellgraft-hf-cache, cellgraft-assets & secret huggingface-secret)
+modal deploy backend/modal_app.py
+
+# Serve the web UI (includes Interactive Story, Live Simulator, and Cypher 25 Console)
+python3 -m http.server -d web 8000
+
+# Smoke test the deployed Modal API
+URL="https://iam-akshat--cellgraft-live-web.us-east.modal.run"
+curl -s "$URL/health"
+curl -s "$URL/gene/HSPA5"
+curl -s -X POST "$URL/simulate/start" -H 'content-type: application/json' \
+  -d '{"target_gene":"HSPA5","display_name":"OR1A1","cell_idx":0,"included_neighbors":["HSP90B1","PDIA3","HYOU1","CANX","DNAJC10","SIL1","DNAJB11","P4HB","MANF","CALR","PDIA6","SIGMAR1","PDIA4","DNAJC1","DNAJB9","HSPA8","DERL1"]}'
+# -> {"call_id":"fc-..."} then poll GET $URL/simulate/<call_id> (warm run: direct_rank=#3/2,058, cos=+0.7614, kg_specificity=0.9896, upr=7/7, ~29s on L4)
+```
+
 ## How we use Relate, and why
 
 | | |
@@ -49,7 +77,7 @@ Three distinct biological graphs collide on the same 20,413 `:Gene` nodes: (1) t
 
 ## Repo map
 
-`data/cellgraft.relate` embedded Relate store (6.0 MB) · `queries/` 16 named Cypher 25 questions · `cellgraft/` Python API, CLI, MCP server · `pipeline/` manifest generator and resumable Colab GPU runner · `scripts/` `build_store.py`, `export_web.py`, `compare_flat.py` · `web/` Relate 1.5.0 WebAssembly interactive story + `web/test/wasm_check.mjs` · `notebooks/` `01_explore.ipynb` (no GPU), `02_regenerate_on_colab.ipynb` (GPU) · `docs/` [schema](docs/schema.md), [results](docs/results.md), [Relate details](docs/relate.md), [reproduction](docs/reproduce.md), [credits](docs/credits.md).
+`data/cellgraft.relate` embedded Relate store (6.0 MB) · `backend/modal_app.py` serverless split CPU+GPU Modal app · `queries/` 16 named Cypher 25 questions · `cellgraft/` Python API, CLI, MCP server · `pipeline/` manifest generator and resumable Colab GPU runner · `scripts/` `build_store.py`, `export_web.py`, `compare_flat.py`, `prepare_modal_assets.py` · `web/` Relate 1.5.0 WebAssembly interactive story + Live Simulator + `web/test/wasm_check.mjs` · `notebooks/` `01_explore.ipynb` (no GPU), `02_regenerate_on_colab.ipynb` (GPU) · `docs/` [schema](docs/schema.md), [results](docs/results.md), [Relate details](docs/relate.md), [reproduction](docs/reproduce.md), [credits](docs/credits.md).
 
 ## Licences
 

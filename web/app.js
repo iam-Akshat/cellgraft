@@ -7,6 +7,28 @@ const inflight = new Map();
 let namedQueries = [];
 let queriesByName = {};
 let exploreInitialized = false;
+let liveInitialized = false;
+
+const DEFAULT_MODAL_URL = "https://iam-akshat--cellgraft-live-web.us-east.modal.run";
+const MODAL_URL_STORAGE_KEY = "cellgraft_modal_url";
+
+const LIVE_BRIDGE_CYPHER =
+  "MATCH (r:Run {group: 'live_surgery', run_id: $run_id})-[:TARGETED]->(src:Gene {symbol: $gene})\n" +
+  "MATCH (r)-[ph:PHENOCOPIES]->(gt:GroundTruth)-[:OF_GENE]->(dst:Gene)\n" +
+  "WHERE ph.rank <= $max_pheno_rank AND src <> dst\n" +
+  "MATCH p = (src) (()-[:EGO_NBR]->()){1,3} (dst)\n" +
+  "WITH r.group AS run_group, ph.rank AS pheno_rank, ph.cos AS pheno_cos, dst.symbol AS phenocopy,\n" +
+  "     [n IN nodes(p) | n.symbol] AS bridge, length(p) AS hops\n" +
+  "RETURN run_group, pheno_rank, pheno_cos, phenocopy, hops, bridge\n" +
+  "ORDER BY pheno_rank ASC, hops ASC\n" +
+  "LIMIT 15";
+
+const LIVE_NOTEBOOK_CYPHER =
+  "MATCH (r:Run {group: 'live_surgery'})\n" +
+  "RETURN r.run_id AS run_id, r.target_gene AS target, r.display_name AS display,\n" +
+  "       r.n_edges AS edges, r.direct_rank AS rank, r.kg_specificity AS trust,\n" +
+  "       r.alarm_isr AS isr, r.alarm_upr AS upr, r.top1_match AS top1, r.latency_ms AS ms\n" +
+  "ORDER BY r.created_ts DESC";
 
 const ISR_SET = new Set(["DDIT3", "DDIT4", "TRIB3", "ATF5"]);
 const UPR_SET = new Set(["PDIA4", "SDF2L1", "HSP90B1", "CRELD2", "PDIA6", "HERPUD1", "MANF"]);
@@ -114,6 +136,18 @@ function query(cypher, params = {}) {
   });
 }
 
+function recordLiveRun(result) {
+  const id = ++reqId;
+  return new Promise((resolve, reject) => {
+    inflight.set(id, { resolve, reject });
+    worker.postMessage({ type: "record_live_run", id, result });
+  });
+}
+
+function isHk(g) {
+  return g.startsWith("MT-") || g.startsWith("RPL") || g.startsWith("RPS");
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
@@ -164,16 +198,33 @@ function renderTable(el, columns, rows, opts = {}) {
 }
 
 // Navigation tabs
+function switchView(view) {
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document.getElementById("view-story").classList.toggle("hidden", view !== "story");
+  document.getElementById("view-live").classList.toggle("hidden", view !== "live");
+  document.getElementById("view-explore").classList.toggle("hidden", view !== "explore");
+  if (view === "explore" && !exploreInitialized) {
+    exploreInitialized = true;
+    document.getElementById("btn-run-q")?.click();
+  }
+  if (view === "live" && !liveInitialized) {
+    liveInitialized = true;
+    initLiveSimulator();
+  }
+}
+
 document.querySelectorAll(".tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    const view = btn.dataset.view;
-    document.getElementById("view-story").classList.toggle("hidden", view !== "story");
-    document.getElementById("view-explore").classList.toggle("hidden", view !== "explore");
-    if (view === "explore" && !exploreInitialized) {
-      exploreInitialized = true;
-      document.getElementById("btn-run-q")?.click();
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
+// Story CTA buttons -> open Live Simulator with HSPA5 snip-3 preset
+document.querySelectorAll("[data-open-live]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const presetKey = btn.dataset.openLive || "hspa5_snip3";
+    switchView("live");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (window.__applyLivePreset) {
+      await window.__applyLivePreset(presetKey);
     }
   });
 });
@@ -1063,6 +1114,775 @@ function drawBridgeSvg(svg, srcGene, rows) {
   });
 
   svg.innerHTML = parts.join("");
+}
+
+/* ==========================================================================
+   LIVE EDGETIC / PPI-DRUG SIMULATOR (Modal L4 GPU × Relate 1.5.0 WASM)
+   ========================================================================== */
+const LIVE_PRESETS = {
+  hspa5_snip3: {
+    target: "HSPA5",
+    dispMode: "or1a1",
+    customDisp: "",
+    snip: ["EIF2AK3", "ATF6", "ERN1"],
+    cellIdx: 0,
+  },
+  mdm2_tp53: {
+    target: "MDM2",
+    dispMode: "real",
+    customDisp: "",
+    snip: ["TP53"],
+    cellIdx: 0,
+  },
+  myc_max: {
+    target: "MYC",
+    dispMode: "real",
+    customDisp: "",
+    snip: ["MAX"],
+    cellIdx: 0,
+  },
+  psmb8_edit: {
+    target: "PSMB8",
+    dispMode: "real",
+    customDisp: "",
+    snip: [],
+    cellIdx: 0,
+  },
+  cdk1_graft_hspa5: {
+    target: "HSPA5",
+    dispMode: "custom",
+    customDisp: "CDK1",
+    snip: [],
+    cellIdx: 0,
+  },
+};
+
+function getModalUrl() {
+  try {
+    const saved = localStorage.getItem(MODAL_URL_STORAGE_KEY);
+    if (saved && saved.trim()) return saved.trim().replace(/\/+$/, "");
+  } catch { /* ignore storage errors */ }
+  return DEFAULT_MODAL_URL;
+}
+
+function setModalUrl(url) {
+  const clean = String(url || DEFAULT_MODAL_URL).trim().replace(/\/+$/, "") || DEFAULT_MODAL_URL;
+  try { localStorage.setItem(MODAL_URL_STORAGE_KEY, clean); } catch { /* ignore */ }
+  return clean;
+}
+
+function initLiveSimulator() {
+  const state = {
+    apiUrl: getModalUrl(),
+    backendOnline: false,
+    targetGene: "HSPA5",
+    inReplogle: true,
+    k562Expr: null,
+    partners: [],       // [{symbol, rank, in_replogle}]
+    interEdges: [],     // [{source, target}]
+    snipped: new Set(), // partner symbols currently cut
+    extraPartners: [],  // custom rewired symbols
+    dispMode: "or1a1",  // real | or1a1 | custom
+    customDisp: "",
+    cellIdx: 0,
+    simulating: false,
+    sessionRuns: [],    // chronological list of result objects
+    runsById: new Map(),
+    replayStatements: [],
+    activeRunId: null,
+  };
+
+  const urlInput = document.getElementById("live-api-url");
+  const backendPill = document.getElementById("live-backend-pill");
+  const healthMsg = document.getElementById("live-api-health-msg");
+  const settingsPanel = document.getElementById("live-settings-panel");
+  const searchInput = document.getElementById("live-gene-search");
+  const searchDrop = document.getElementById("live-search-dropdown");
+  const dispSel = document.getElementById("live-disp-mode");
+  const dispCustom = document.getElementById("live-disp-custom");
+  const cellSel = document.getElementById("live-cell-idx");
+  const addPartnerInp = document.getElementById("live-add-partner");
+  const btnBaseline = document.getElementById("live-btn-baseline");
+  const btnSimulate = document.getElementById("live-btn-simulate");
+  const statusBar = document.getElementById("live-status-bar");
+  const statusText = document.getElementById("live-status-text");
+  const statusElapsed = document.getElementById("live-status-elapsed");
+  const errBox = document.getElementById("live-err-box");
+  const btnExport = document.getElementById("live-btn-export-cypher");
+
+  document.getElementById("cypher-live-bridge").textContent = LIVE_BRIDGE_CYPHER;
+  urlInput.value = state.apiUrl;
+
+  const currentDisplayName = () => {
+    if (state.dispMode === "or1a1") return "OR1A1";
+    if (state.dispMode === "custom") {
+      const v = (dispCustom.value || "").trim().toUpperCase();
+      return v || state.targetGene;
+    }
+    return state.targetGene;
+  };
+
+  const pingBackend = async () => {
+    backendPill.textContent = "Checking Modal API…";
+    healthMsg.textContent = "";
+    try {
+      const resp = await fetch(`${state.apiUrl}/health`, { method: "GET" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const h = await resp.json();
+      state.backendOnline = true;
+      backendPill.textContent = `Modal API online · ${(h.n_genes || 19881).toLocaleString()} genes · $0 idle`;
+      healthMsg.textContent = `Connected (${h.model || "google/cellgemma-e4b"}, ${h.n_ground_truths || 2058} wet-lab targets)`;
+    } catch (err) {
+      state.backendOnline = false;
+      backendPill.textContent = "Offline fallback (Relate WASM)";
+      healthMsg.textContent = `Could not reach ${state.apiUrl}/health (${err.message})`;
+    }
+  };
+
+  const renderGeneMeta = () => {
+    const meta = document.getElementById("live-gene-meta");
+    const badges = [
+      `<span class="badge good">Target: ${escapeHtml(state.targetGene)}</span>`,
+      state.inReplogle
+        ? `<span class="badge good">In Replogle K562 (2,058)</span>`
+        : `<span class="badge warn">Unscreened Human Gene</span>`,
+      `<span class="badge muted">${state.partners.length} STRING partners</span>`,
+    ];
+    if (state.k562Expr != null) {
+      badges.push(`<span class="badge muted">K562 expr: ${Number(state.k562Expr).toFixed(2)}</span>`);
+    }
+    meta.innerHTML = badges.join("");
+  };
+
+  const renderExtraChips = () => {
+    const wrap = document.getElementById("live-extra-chips");
+    if (!state.extraPartners.length) {
+      wrap.innerHTML = "";
+      return;
+    }
+    wrap.innerHTML = state.extraPartners
+      .map(
+        (sym) =>
+          `<span class="extra-chip">+ ${escapeHtml(sym)} <button type="button" data-rm-extra="${escapeHtml(sym)}" title="Remove custom wire">&times;</button></span>`
+      )
+      .join("");
+    wrap.querySelectorAll("[data-rm-extra]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const s = btn.dataset.rmExtra;
+        state.extraPartners = state.extraPartners.filter((x) => x !== s);
+        renderExtraChips();
+        renderLiveGraph();
+      });
+    });
+  };
+
+  const renderLiveGraph = () => {
+    const svg = document.getElementById("live-svg");
+    const disp = currentDisplayName();
+    const activeSet = new Set(
+      state.partners.map((p) => p.symbol).filter((s) => !state.snipped.has(s))
+    );
+    const activeInter = state.interEdges.filter(
+      (e) => activeSet.has(e.source) && activeSet.has(e.target)
+    );
+    const totalEdges = activeSet.size + activeInter.length + state.extraPartners.length;
+
+    document.getElementById("live-svg-title").textContent =
+      `${state.targetGene} ego-web (display: ${disp}) — click any spoke or partner to snip`;
+    document.getElementById("live-svg-stats").textContent =
+      `${activeSet.size}/${state.partners.length} spokes · ${activeInter.length} chords` +
+      (state.extraPartners.length ? ` · +${state.extraPartners.length} custom` : "") +
+      ` = ${totalEdges} edges`;
+
+    const allNodes = [
+      ...state.partners.map((p) => ({ sym: p.symbol, rank: p.rank, inRep: p.in_replogle, custom: false })),
+      ...state.extraPartners.map((sym, idx) => ({ sym, rank: 99 + idx, inRep: false, custom: true })),
+    ];
+
+    const cx = 250, cy = 195, rx = 166, ry = 136;
+    const pos = {};
+    allNodes.forEach((n, i) => {
+      const ang = (i / Math.max(1, allNodes.length)) * Math.PI * 2 - Math.PI / 2;
+      pos[n.sym] = {
+        x: cx + rx * Math.cos(ang),
+        y: cy + ry * Math.sin(ang),
+        lx: cx + (rx + 33) * Math.cos(ang),
+        ly: cy + (ry + 23) * Math.sin(ang),
+      };
+    });
+
+    const parts = [];
+    // 1. Inter-partner STRING clique chords (only between two Active partners)
+    activeInter.forEach((e) => {
+      const a = pos[e.source], b = pos[e.target];
+      if (!a || !b) return;
+      parts.push(
+        `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" ` +
+        `stroke="rgba(56,217,169,0.22)" stroke-width="1.15" />`
+      );
+    });
+
+    // 2. Spokes (clickable wide hit target + visual wire)
+    allNodes.forEach((n) => {
+      const p = pos[n.sym];
+      const isSnipped = !n.custom && state.snipped.has(n.sym);
+      const isSensor = state.targetGene === "HSPA5" && UPR_SENSORS.has(n.sym);
+      const attr = n.custom ? `data-extra-sym="${escapeHtml(n.sym)}"` : `data-toggle-sym="${escapeHtml(n.sym)}"`;
+
+      parts.push(`<g class="live-hit" ${attr}>`);
+      parts.push(
+        `<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="transparent" stroke-width="12" />`
+      );
+      if (isSnipped) {
+        parts.push(
+          `<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" ` +
+          `stroke="#ff6b6b" stroke-opacity="0.58" stroke-width="1.7" stroke-dasharray="4 5" />`
+        );
+        const mx = (cx + p.x) / 2, my = (cy + p.y) / 2;
+        parts.push(`<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="9" fill="#2b1215" stroke="#ff6b6b" stroke-width="1.3" />`);
+        parts.push(`<text x="${mx.toFixed(1)}" y="${(my + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="10" font-weight="700" fill="#ff6b6b">✕</text>`);
+      } else {
+        const stroke = n.custom ? "#63b3ed" : isSensor ? "#ff922b" : "#38d9a9";
+        parts.push(
+          `<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" ` +
+          `stroke="${stroke}" stroke-opacity="0.82" stroke-width="2.0" ${n.custom ? 'stroke-dasharray="6 3"' : ""} />`
+        );
+      }
+      parts.push(`</g>`);
+    });
+
+    // 3. Partner nodes & labels (clickable)
+    allNodes.forEach((n) => {
+      const p = pos[n.sym];
+      const isSnipped = !n.custom && state.snipped.has(n.sym);
+      const isSensor = state.targetGene === "HSPA5" && UPR_SENSORS.has(n.sym);
+      const attr = n.custom ? `data-extra-sym="${escapeHtml(n.sym)}"` : `data-toggle-sym="${escapeHtml(n.sym)}"`;
+      const fill = isSnipped ? "#2b1215" : n.custom ? "#63b3ed" : isSensor ? "#ff922b" : "#38d9a9";
+      const stroke = isSnipped ? "#ff6b6b" : "#0b0f14";
+      const textCol = isSnipped ? "#ff8787" : n.custom ? "#93c5fd" : "#eef2f6";
+
+      parts.push(`<g class="live-hit" ${attr}>`);
+      parts.push(`<title>${escapeHtml(n.sym)} (${n.custom ? "custom rewired partner — click to remove" : isSnipped ? "SNIPPED — click to restore" : `STRING #${n.rank} — click to snip`})</title>`);
+      parts.push(`<circle class="partner-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isSnipped ? 5.2 : 7.0}" fill="${fill}" stroke="${stroke}" stroke-width="1.4" />`);
+      parts.push(`<text x="${p.lx.toFixed(1)}" y="${p.ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="9.5" fill="${textCol}" font-weight="700">${escapeHtml(n.sym)}</text>`);
+      parts.push(`</g>`);
+    });
+
+    // 4. Center hub
+    const isBlind = disp === "OR1A1" && state.targetGene !== "OR1A1";
+    const isTransplant = disp !== state.targetGene && !isBlind;
+    const hubStroke = isBlind ? "#ff922b" : isTransplant ? "#63b3ed" : "#38d9a9";
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="31" fill="#0b0f14" stroke="${hubStroke}" stroke-width="2.6" />`);
+    parts.push(`<text x="${cx}" y="${cy - 4}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#ffffff">${escapeHtml(disp)}</text>`);
+    parts.push(`<text x="${cx}" y="${cy + 11}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="8.5" fill="${hubStroke}">${isBlind ? "blindfolded" : isTransplant ? `web: ${escapeHtml(state.targetGene)}` : "target"}</text>`);
+
+    svg.innerHTML = parts.join("");
+
+    // Bind click-to-snip listeners
+    svg.querySelectorAll("[data-toggle-sym]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const sym = el.getAttribute("data-toggle-sym");
+        if (state.snipped.has(sym)) state.snipped.delete(sym);
+        else state.snipped.add(sym);
+        renderLiveGraph();
+      });
+    });
+    svg.querySelectorAll("[data-extra-sym]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const sym = el.getAttribute("data-extra-sym");
+        state.extraPartners = state.extraPartners.filter((x) => x !== sym);
+        renderExtraChips();
+        renderLiveGraph();
+      });
+    });
+  };
+
+  const loadGene = async (symbol, snipList = []) => {
+    const sym = String(symbol || "").trim().toUpperCase();
+    if (!sym) return;
+    errBox.textContent = "";
+    let data = null;
+
+    // 1. Try Modal CPU API first (covers all 19,881 human genes, $0 GPU)
+    try {
+      const resp = await fetch(`${state.apiUrl}/gene/${encodeURIComponent(sym)}`);
+      if (resp.ok) {
+        data = await resp.json();
+        state.backendOnline = true;
+      }
+    } catch { /* fall through to WASM */ }
+
+    // 2. Graceful local fallback via Relate WASM if offline
+    if (!data) {
+      const gRes = await query(
+        "MATCH (g:Gene {symbol: $s}) RETURN g.symbol AS symbol, g.in_replogle_targets AS in_replogle, g.k562_expr AS k562_expr",
+        { s: sym }
+      );
+      const nRes = await query(
+        "MATCH (:Gene {symbol: $s})-[e:EGO_NBR]->(n:Gene) RETURN n.symbol AS symbol, e.rank AS rank, n.in_replogle_targets AS in_replogle ORDER BY e.rank ASC",
+        { s: sym }
+      );
+      if (!gRes.rows.length && !nRes.rows.length) {
+        errBox.textContent = `Gene '${sym}' not found on Modal API or in local Relate WASM.`;
+        return;
+      }
+      const nSyms = nRes.rows.map((r) => r.symbol);
+      let iRows = [];
+      if (nSyms.length) {
+        const iRes = await query(
+          "MATCH (a:Gene)-[:EGO_NBR]->(b:Gene) WHERE a.symbol IN $syms AND b.symbol IN $syms AND a.symbol < b.symbol RETURN DISTINCT a.symbol AS source, b.symbol AS target",
+          { syms: nSyms }
+        );
+        iRows = iRes.rows;
+      }
+      const row0 = gRes.rows[0] || {};
+      data = {
+        symbol: sym,
+        in_replogle: Boolean(row0.in_replogle),
+        k562_expr: row0.k562_expr ?? null,
+        partners: nRes.rows.map((r, i) => ({
+          symbol: r.symbol,
+          rank: r.rank ?? i + 1,
+          in_replogle: Boolean(r.in_replogle),
+        })),
+        inter_edges: iRows,
+      };
+    }
+
+    state.targetGene = data.symbol;
+    state.inReplogle = Boolean(data.in_replogle);
+    state.k562Expr = data.k562_expr;
+    state.partners = data.partners || [];
+    state.interEdges = data.inter_edges || [];
+    const partnerSet = new Set(state.partners.map((p) => p.symbol));
+    state.snipped = new Set((snipList || []).map((s) => s.toUpperCase()).filter((s) => partnerSet.has(s)));
+    state.extraPartners = [];
+    searchInput.value = state.targetGene;
+    renderGeneMeta();
+    renderExtraChips();
+    renderLiveGraph();
+  };
+
+  const applyPreset = async (presetKey) => {
+    const p = LIVE_PRESETS[presetKey];
+    if (!p) return;
+    document.querySelectorAll("#live-presets .preset-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.preset === presetKey);
+    });
+    state.dispMode = p.dispMode;
+    state.customDisp = p.customDisp || "";
+    state.cellIdx = p.cellIdx ?? 0;
+    dispSel.value = state.dispMode;
+    dispCustom.value = state.customDisp;
+    dispCustom.classList.toggle("hidden", state.dispMode !== "custom");
+    cellSel.value = String(state.cellIdx);
+    await loadGene(p.target, p.snip);
+  };
+  window.__applyLivePreset = applyPreset;
+
+  const renderLiveResults = async (res, writeMs = null) => {
+    document.getElementById("live-empty-results").classList.add("hidden");
+    document.getElementById("live-results-panel").classList.remove("hidden");
+    state.activeRunId = res.run_id;
+
+    // 1. Trust / Hallucination Gauge (KG Specificity)
+    const spec = typeof res.kg_specificity === "number" ? res.kg_specificity : 0;
+    const trustCard = document.getElementById("live-trust-card");
+    const cls = spec >= 0.75 ? "good" : spec >= 0.55 ? "mid" : "warn";
+    const verdict =
+      spec >= 0.75
+        ? "High-Confidence Network Signal"
+        : spec >= 0.55
+        ? "Moderate Network Signal"
+        : "Baseline Drift Warning (Near Null Prior)";
+    trustCard.className = `trust-card ${cls}`;
+    document.getElementById("live-trust-verdict").textContent = verdict;
+    document.getElementById("live-trust-score").textContent = spec.toFixed(3);
+    document.getElementById("live-trust-bar").style.width = `${Math.max(4, Math.min(100, Math.round(spec * 100)))}%`;
+    document.getElementById("live-trust-sub").textContent =
+      `cos_vs_null = ${res.cos_vs_null != null ? (res.cos_vs_null >= 0 ? "+" : "") + res.cos_vs_null.toFixed(3) : "—"} · ` +
+      `kg_specificity = 1 - max(0, cos_vs_null) · ${res.target_gene} displayed as ${res.display_name} (Cell ${res.cell_idx})`;
+
+    // 2. Headline KPIs
+    const drStr = res.direct_rank != null ? `#${res.direct_rank.toLocaleString()} / 2,058` : "Unscreened";
+    const h1Str = res.hop1_rank != null && res.hop1_rank < 9999 ? `#${res.hop1_rank.toLocaleString()}` : "—";
+    const cosStr = res.cos_truth != null ? `${res.cos_truth >= 0 ? "+" : ""}${res.cos_truth.toFixed(3)}` : "—";
+    const latStr = res.latency_ms != null ? `${(res.latency_ms / 1000).toFixed(1)}s · ${res.gpu || "L4"}` : "—";
+    document.getElementById("live-result-kpis").innerHTML = [
+      { v: drStr, k: `Direct Rank (${res.target_gene})` },
+      { v: h1Str, k: "≤1-Hop Rank" },
+      { v: cosStr, k: "Wet-Lab Cosine" },
+      { v: latStr, k: `${res.n_edges} Graph Edges` },
+    ]
+      .map((x) => `<div class="live-kpi"><div class="v">${escapeHtml(x.v)}</div><div class="k">${escapeHtml(x.k)}</div></div>`)
+      .join("");
+
+    // 3. Alarm Bars + Top-20 non-HK UP Pills
+    const isr = res.alarm_counts?.isr ?? 0;
+    const upr = res.alarm_counts?.upr ?? 0;
+    document.getElementById("live-bar-isr").style.width = `${Math.round((isr / 4) * 100)}%`;
+    document.getElementById("live-lbl-isr").textContent = `${isr}/4`;
+    document.getElementById("live-bar-upr").style.width = `${Math.round((upr / 7) * 100)}%`;
+    document.getElementById("live-lbl-upr").textContent = `${upr}/7`;
+
+    const top20Up = (res.up || []).filter((g) => !isHk(g)).slice(0, 20);
+    document.getElementById("live-top-up-pills").innerHTML = top20Up
+      .map((g) => `<span class="gene-pill ${UPR_SET.has(g) ? "upr" : ISR_SET.has(g) ? "isr" : ""}">${escapeHtml(g)}</span>`)
+      .join("");
+
+    if (writeMs != null) {
+      document.getElementById("live-wasm-write-ms").textContent = `WASM write-back: ${writeMs} ms`;
+    }
+
+    // 4. Top Wet-Lab Phenocopies Table
+    const phenos = res.top_phenocopies || [];
+    renderTable(document.getElementById("live-tbl-pheno"), ["rank", "gene", "cos"], phenos, {
+      headers: { rank: "#", gene: "Replogle K562 Phenocopy", cos: "Cosine" },
+      renderCell: (col, val) => {
+        if (col === "gene" && val === res.target_gene) {
+          return `<span class="badge good">${escapeHtml(val)} (self)</span>`;
+        }
+        if (col === "cos" && typeof val === "number") {
+          return `${val >= 0 ? "+" : ""}${val.toFixed(4)}`;
+        }
+      },
+    });
+
+    // 5. Before vs After Side-by-Side Diff (whenever >=2 session runs exist for the same target_gene)
+    const sameGeneRuns = state.sessionRuns.filter((r) => r.target_gene === res.target_gene);
+    const diffCard = document.getElementById("live-diff-card");
+    if (sameGeneRuns.length >= 2) {
+      // Compare current run against the earliest other run for this gene (usually the baseline)
+      const before = sameGeneRuns.find((r) => r.run_id !== res.run_id);
+      const after = res;
+      if (before && after) {
+        diffCard.classList.remove("hidden");
+        const upBefore = new Set((before.up || []).filter((g) => !isHk(g)).slice(0, 20));
+        const upAfter = new Set((after.up || []).filter((g) => !isHk(g)).slice(0, 20));
+        const gained = [...upAfter].filter((g) => !upBefore.has(g));
+        const lost = [...upBefore].filter((g) => !upAfter.has(g));
+
+        document.getElementById("live-diff-meta").textContent =
+          `${before.n_edges} edges (${before.display_name}) → ${after.n_edges} edges (${after.display_name})`;
+
+        const deltas = [];
+        if (before.direct_rank != null && after.direct_rank != null) {
+          const drDelta = after.direct_rank - before.direct_rank;
+          const clsD = drDelta <= 0 ? "good" : "warn";
+          deltas.push(`<span class="badge ${clsD}">Rank: #${before.direct_rank} → #${after.direct_rank} (${drDelta <= 0 ? "" : "+"}${drDelta})</span>`);
+        }
+        const spDelta = (after.kg_specificity ?? 0) - (before.kg_specificity ?? 0);
+        deltas.push(`<span class="badge ${spDelta >= 0 ? "good" : "warn"}">Trust: ${(before.kg_specificity ?? 0).toFixed(2)} → ${(after.kg_specificity ?? 0).toFixed(2)} (${spDelta >= 0 ? "+" : ""}${spDelta.toFixed(2)})</span>`);
+        const isrB = before.alarm_counts?.isr ?? 0, isrA = after.alarm_counts?.isr ?? 0;
+        const uprB = before.alarm_counts?.upr ?? 0, uprA = after.alarm_counts?.upr ?? 0;
+        deltas.push(`<span class="badge isr">ISR: ${isrB}/4 → ${isrA}/4</span>`);
+        deltas.push(`<span class="badge good">UPR: ${uprB}/7 → ${uprA}/7</span>`);
+        document.getElementById("live-diff-deltas").innerHTML = deltas.join("");
+
+        document.getElementById("live-diff-gained").innerHTML = gained.length
+          ? gained.map((g) => `<span class="gene-pill gained">+ ${escapeHtml(g)}</span>`).join("")
+          : `<span style="font-size:12px;color:var(--ink-muted);">(no new top-20 alarms)</span>`;
+        document.getElementById("live-diff-lost").innerHTML = lost.length
+          ? lost.map((g) => `<span class="gene-pill lost">− ${escapeHtml(g)}</span>`).join("")
+          : `<span style="font-size:12px;color:var(--ink-muted);">(no silenced top-20 alarms)</span>`;
+      }
+    } else {
+      diffCard.classList.add("hidden");
+    }
+
+    // 6. Live Cypher 25 QPP Causal Bridge SVG from Relate WASM
+    const bRes = await query(LIVE_BRIDGE_CYPHER, {
+      run_id: res.run_id,
+      gene: res.target_gene,
+      max_pheno_rank: 3,
+    });
+    document.getElementById("live-bridge-ms").textContent = `WASM QPP: ${bRes.ms} ms`;
+    document.getElementById("live-bridge-title").textContent =
+      `${res.target_gene} (live run) → Top wet-lab phenocopies (1–3 hop STRING bridges)`;
+    document.getElementById("live-bridge-count").textContent = `${bRes.rows.length} paths · ${bRes.ms} ms`;
+    drawBridgeSvg(document.getElementById("live-bridge-svg"), res.target_gene, bRes.rows);
+    renderTable(document.getElementById("live-tbl-bridge"), ["phenocopy", "pheno_cos", "hops", "bridge"], bRes.rows, {
+      headers: { phenocopy: "Lab Match", pheno_cos: "Cos", hops: "Hops", bridge: "STRING Protein Path" },
+    });
+
+    // 7. Refresh Session Lab Notebook from Relate WASM
+    await refreshNotebook();
+  };
+
+  const refreshNotebook = async () => {
+    const nb = await query(LIVE_NOTEBOOK_CYPHER);
+    document.getElementById("live-notebook-count").textContent = `${nb.rows.length} run${nb.rows.length === 1 ? "" : "s"} · ${nb.ms} ms`;
+    btnExport.disabled = state.replayStatements.length === 0;
+    renderTable(
+      document.getElementById("live-tbl-notebook"),
+      ["target", "display", "edges", "rank", "trust", "isr", "upr", "top1"],
+      nb.rows,
+      {
+        headers: {
+          target: "Gene",
+          display: "Display",
+          edges: "Edges",
+          rank: "Rank",
+          trust: "Trust",
+          isr: "ISR",
+          upr: "UPR",
+          top1: "Top-1 Match",
+        },
+        renderCell: (col, val) => {
+          if (col === "rank") return val != null ? `#${val}` : "—";
+          if (col === "trust" && typeof val === "number") {
+            const c = val >= 0.75 ? "good" : val >= 0.55 ? "isr" : "warn";
+            return `<span class="badge ${c}">${val.toFixed(2)}</span>`;
+          }
+          if (col === "isr") return `${val ?? 0}/4`;
+          if (col === "upr") return `${val ?? 0}/7`;
+        },
+        onRowClick: async (row) => {
+          const full = state.runsById.get(row.run_id);
+          if (full) await renderLiveResults(full);
+        },
+      }
+    );
+  };
+
+  const runSimulation = async (baselineAllEdges = false) => {
+    if (state.simulating) return;
+    if (baselineAllEdges) {
+      state.snipped.clear();
+      state.extraPartners = [];
+      renderExtraChips();
+      renderLiveGraph();
+    }
+    const included = state.partners.map((p) => p.symbol).filter((s) => !state.snipped.has(s));
+    const extraEdges = state.extraPartners.map((sym) => [state.targetGene, sym]);
+    const payload = {
+      target_gene: state.targetGene,
+      display_name: currentDisplayName(),
+      included_neighbors: included,
+      extra_edges: extraEdges,
+      cell_idx: Number(cellSel.value || 0),
+    };
+
+    state.simulating = true;
+    btnBaseline.disabled = true;
+    btnSimulate.disabled = true;
+    errBox.textContent = "";
+    statusBar.classList.remove("hidden");
+    const t0 = Date.now();
+    statusText.textContent = "Submitting job to Modal L4 GPU…";
+    statusElapsed.textContent = "0s";
+
+    const timer = setInterval(() => {
+      const sec = Math.floor((Date.now() - t0) / 1000);
+      statusElapsed.textContent = `${sec}s`;
+      if (sec >= 12) {
+        statusText.textContent = "Warming L4 GPU / Running CellGemma…";
+      } else if (sec >= 3) {
+        statusText.textContent = "Running CellGemma on Modal L4 GPU…";
+      }
+    }, 500);
+
+    try {
+      const startResp = await fetch(`${state.apiUrl}/simulate/start`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!startResp.ok) {
+        const txt = await startResp.text();
+        throw new Error(`POST /simulate/start failed (${startResp.status}): ${txt}`);
+      }
+      const { call_id } = await startResp.json();
+      if (!call_id) throw new Error("Backend did not return call_id");
+
+      let result = null;
+      while (true) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const pollResp = await fetch(`${state.apiUrl}/simulate/${encodeURIComponent(call_id)}`);
+        if (!pollResp.ok) {
+          throw new Error(`GET /simulate/${call_id} failed (${pollResp.status})`);
+        }
+        const poll = await pollResp.json();
+        if (poll.status === "done") {
+          result = poll.result;
+          break;
+        }
+        if (poll.status === "error") {
+          throw new Error(poll.error || "Remote simulation error");
+        }
+      }
+
+      statusText.textContent = "Writing live run into Relate 1.5.0 WebAssembly…";
+      const recRes = await recordLiveRun(result);
+      if (recRes.error) throw new Error(`Relate WASM write-back failed: ${recRes.error}`);
+      if (recRes.replayCypher) state.replayStatements.push(recRes.replayCypher);
+      state.sessionRuns.push(result);
+      state.runsById.set(result.run_id, result);
+
+      await renderLiveResults(result, recRes.ms);
+    } catch (err) {
+      errBox.textContent = `Simulation error: ${err.message}`;
+    } finally {
+      clearInterval(timer);
+      statusBar.classList.add("hidden");
+      state.simulating = false;
+      btnBaseline.disabled = false;
+      btnSimulate.disabled = false;
+    }
+  };
+
+  // Wire controls
+  document.getElementById("live-settings-toggle").addEventListener("click", () => {
+    settingsPanel.classList.toggle("hidden");
+  });
+  document.getElementById("live-api-save").addEventListener("click", () => {
+    state.apiUrl = setModalUrl(urlInput.value);
+    urlInput.value = state.apiUrl;
+    pingBackend();
+  });
+  document.getElementById("live-api-reset").addEventListener("click", () => {
+    state.apiUrl = setModalUrl(DEFAULT_MODAL_URL);
+    urlInput.value = state.apiUrl;
+    pingBackend();
+  });
+
+  document.querySelectorAll("#live-presets .preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+  });
+
+  dispSel.addEventListener("change", () => {
+    state.dispMode = dispSel.value;
+    dispCustom.classList.toggle("hidden", state.dispMode !== "custom");
+    renderLiveGraph();
+  });
+  dispCustom.addEventListener("input", () => {
+    state.customDisp = dispCustom.value;
+    renderLiveGraph();
+  });
+  cellSel.addEventListener("change", () => {
+    state.cellIdx = Number(cellSel.value || 0);
+  });
+
+  const addCustomPartner = () => {
+    const sym = (addPartnerInp.value || "").trim().toUpperCase();
+    if (!sym || sym === state.targetGene) return;
+    if (state.partners.some((p) => p.symbol === sym)) {
+      state.snipped.delete(sym);
+    } else if (!state.extraPartners.includes(sym)) {
+      state.extraPartners.push(sym);
+    }
+    addPartnerInp.value = "";
+    renderExtraChips();
+    renderLiveGraph();
+  };
+  document.getElementById("live-btn-add-partner").addEventListener("click", addCustomPartner);
+  addPartnerInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addCustomPartner(); }
+  });
+  document.getElementById("live-btn-reset-edges").addEventListener("click", () => {
+    state.snipped.clear();
+    state.extraPartners = [];
+    renderExtraChips();
+    renderLiveGraph();
+  });
+
+  btnBaseline.addEventListener("click", () => runSimulation(true));
+  btnSimulate.addEventListener("click", () => runSimulation(false));
+
+  btnExport.addEventListener("click", () => {
+    if (!state.replayStatements.length) return;
+    const header =
+      `// CellGraft Live Simulator — Relate 1.5.0 Cypher Replay\n` +
+      `// Exported ${new Date().toISOString()} (${state.replayStatements.length} live run(s))\n\n`;
+    const blob = new Blob([header + state.replayStatements.join("\n\n") + "\n"], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "cellgraft_live_replay.cypher";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  // Live 19,881-gene autocomplete search (Modal /genes with local Relate WASM fallback)
+  let searchTimer = null;
+  const doSearch = async (q) => {
+    const ql = String(q || "").trim().toUpperCase();
+    let hits = [];
+    try {
+      const resp = await fetch(`${state.apiUrl}/genes?q=${encodeURIComponent(ql)}&limit=18`);
+      if (resp.ok) hits = await resp.json();
+    } catch { /* fallback below */ }
+
+    if (!hits.length) {
+      const local = await query(
+        ql
+          ? "MATCH (g:Gene) WHERE g.symbol STARTS WITH $q OR g.symbol CONTAINS $q " +
+            "WITH g, CASE WHEN g.symbol STARTS WITH $q THEN 0 ELSE 1 END AS pref " +
+            "RETURN g.symbol AS symbol, g.in_replogle_targets AS in_replogle, g.n_string_nbrs AS n_partners " +
+            "ORDER BY pref ASC, symbol ASC LIMIT 18"
+          : "MATCH (g:Gene) WHERE g.n_string_nbrs > 0 " +
+            "RETURN g.symbol AS symbol, g.in_replogle_targets AS in_replogle, g.n_string_nbrs AS n_partners " +
+            "ORDER BY g.symbol ASC LIMIT 18",
+        { q: ql }
+      );
+      hits = local.rows || [];
+    }
+
+    if (!hits.length) {
+      searchDrop.classList.add("hidden");
+      return;
+    }
+    searchDrop.innerHTML = hits
+      .map(
+        (h) =>
+          `<div class="search-opt" data-pick-gene="${escapeHtml(h.symbol)}">` +
+          `<strong>${escapeHtml(h.symbol)}</strong>` +
+          `<span class="meta">${h.in_replogle ? "Replogle ✓" : "Unscreened"} · ${h.n_partners ?? 0} partners</span>` +
+          `</div>`
+      )
+      .join("");
+    searchDrop.classList.remove("hidden");
+    searchDrop.querySelectorAll("[data-pick-gene]").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        const g = opt.dataset.pickGene;
+        searchDrop.classList.add("hidden");
+        document.querySelectorAll("#live-presets .preset-btn").forEach((b) => b.classList.remove("active"));
+        state.dispMode = "real";
+        dispSel.value = "real";
+        dispCustom.classList.add("hidden");
+        loadGene(g, []);
+      });
+    });
+  };
+
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => doSearch(searchInput.value), 160);
+  });
+  searchInput.addEventListener("focus", () => {
+    if (searchInput.value.trim()) doSearch(searchInput.value);
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      searchDrop.classList.add("hidden");
+      const sym = searchInput.value.trim().toUpperCase();
+      if (sym) {
+        document.querySelectorAll("#live-presets .preset-btn").forEach((b) => b.classList.remove("active"));
+        state.dispMode = "real";
+        dispSel.value = "real";
+        dispCustom.classList.add("hidden");
+        loadGene(sym, []);
+      }
+    }
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".search-input-wrap")) searchDrop.classList.add("hidden");
+  });
+
+  // Boot Live Simulator tab: ping backend, load default HSPA5 snip-3 preset, render notebook
+  pingBackend();
+  applyPreset("hspa5_snip3");
+  refreshNotebook();
 }
 
 /* ==========================================================================
