@@ -3,159 +3,233 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CellGraft — Causal Knowledge-Graph Surgery on a Virtual Cell in Relate</title>
+  <title>CellGraft — Does a Virtual Human Cell Actually Read Biology?</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>CellGraft</h1>
-      <span>Virtual-cell graph surgery · Relate 1.5.0 WebAssembly</span>
+      <span>Interactive visual explainer · Relate 1.5.0 WebAssembly</span>
     </div>
     <nav class="tabs">
       <button class="tab active" data-view="story">Interactive Story</button>
-      <button class="tab" data-view="explore">Questions &amp; Cypher 25</button>
+      <button class="tab" data-view="explore">Live Cypher 25 Console</button>
     </nav>
     <div id="status-pill" class="status-pill">Loading Relate WASM…</div>
   </header>
 
   <main class="container">
     <div id="view-story">
-      <div class="hero">
-        <div class="hero-eyebrow">Google DeepMind CellGemma × Relate by Neo4j</div>
-        <h2>We blindfolded a virtual human cell to test whether it reads its biological network—or just memorizes gene names.</h2>
-        <p>
-          When you knock down a gene in a human cell, hundreds of downstream alarm genes switch on or off.
-          <strong>CellGemma</strong> predicts that cellular response from two inputs: the gene's <strong>name</strong>,
-          and a tiny <strong>20-partner protein network</strong> from STRING. We put that claim to the test—hiding
-          gene identities behind a silent nose smell-receptor (<code>OR1A1</code>), transplanting networks across
-          pathways, and scrubbing edge density live—storing every experiment alongside <strong>2,058 real wet-lab
-          CRISPR experiments</strong> in one embedded <strong>Relate</strong> graph running right in your browser.
+      <!-- Act Jump Strip -->
+      <nav class="act-nav" aria-label="Story acts">
+        <a class="act-pill" href="#prologue">00 · Try the Blindfold</a>
+        <a class="act-pill" href="#ch-summary">01 · The 59-Gene Proof</a>
+        <a class="act-pill" href="#ch-swap">02 · Brain Transplant</a>
+        <a class="act-pill" href="#ch-phase">03 · The 3-Wire Plot Twist</a>
+        <a class="act-pill" href="#ch-unscreened">04 · Unmapped Genes &amp; Lie Detector</a>
+      </nav>
+
+      <!-- PROLOGUE: 3Blue1Brown-style Visual Intuition & Interactive Toy -->
+      <div class="hero" id="prologue">
+        <div class="hero-eyebrow">A Visual Investigation · Google DeepMind CellGemma × Relate by Neo4j</div>
+        <h2>Does a virtual human cell actually read biology—or just memorize gene names?</h2>
+        <p class="hero-lead">
+          Picture a human cell as a city of <strong>20,000 tiny workers (genes)</strong> connected by a web of working
+          relationships. DeepMind's new <strong>CellGemma</strong> AI tries to predict what goes wrong when you turn one
+          worker off—given two clues: the worker's <strong>name</strong>, and its <strong>20 closest partner proteins</strong>.
+          <br />
+          <em>Try the experiment yourself below.</em> Every click runs a live <strong>Relate 1.5.0 WebAssembly</strong>
+          graph query right inside your browser against <strong>2,058 real wet-lab CRISPR experiments</strong>.
         </p>
 
-        <div class="three-graphs">
-          <div class="graph-pill-card">
-            <strong>1. Input Network (STRING)</strong>
-            <span>19,881 human genes wired by top-20 functional partners (<code>:EGO_NBR</code>)</span>
+        <!-- Interactive 3Blue1Brown Stage 0 -->
+        <div class="stage-card">
+          <div class="stage-top">
+            <div class="stage-title-group">
+              <span class="stage-kicker">Interactive Experiment 01 · Pull the Levers Yourself</span>
+              <h3 class="stage-heading" id="hero-stage-title">Pick a human gene, then blindfold the AI</h3>
+            </div>
+            <div class="stage-controls">
+              <select id="hero-gene-select" class="stage-select" aria-label="Choose a gene">
+                <option value="HSPA5">HSPA5 · Protein-Folding Guard</option>
+                <option value="POLR2A">POLR2A · DNA-to-RNA Copier</option>
+                <option value="PSMB5">PSMB5 · Protein Shredder</option>
+                <option value="KPNB1">KPNB1 · Nuclear Gatekeeper</option>
+                <option value="CDK1">CDK1 · Cell-Division Switch</option>
+                <option value="SF3B1">SF3B1 · RNA Editor</option>
+              </select>
+              <button class="stage-btn active-full" data-hero-mode="real_full">1. Normal (Name + Web)</button>
+              <button class="stage-btn" data-hero-mode="or1a1_zero_shot">2. Blindfold (Rename to Nose Gene)</button>
+              <button class="stage-btn" data-hero-mode="name_only">3. Cut the Web (Name Only)</button>
+            </div>
           </div>
-          <div class="graph-pill-card c2">
-            <strong>2. Virtual-Cell Surgeries (CellGemma)</strong>
-            <span>Blinded runs, pathway swaps, edge ablations &amp; unscreened predictions (<code>:Run</code>)</span>
+
+          <div class="stage-svg-wrap">
+            <svg id="hero-stage-svg" viewBox="0 0 960 320" aria-label="Interactive virtual cell blindfold diagram"></svg>
           </div>
-          <div class="graph-pill-card c3">
-            <strong>3. Wet-Lab Ground Truth (Replogle K562)</strong>
-            <span>2,058 real CRISPR knockdown measurements linked to exact target genes (<code>:GroundTruth</code>)</span>
+
+          <div id="hero-stage-caption" class="stage-caption full-mode">
+            <span id="hero-caption-text">Loading live Relate 1.5.0 WebAssembly graph…</span>
+            <span id="hero-stage-ms" class="stage-ms"></span>
           </div>
         </div>
 
         <div id="kpi-strip" class="kpi-strip"></div>
       </div>
 
-      <!-- Chapter 1 -->
+      <!-- ACT I: 59-Gene Proof + Sparse Neighbor Edge -->
       <section class="chapter" id="ch-summary">
         <div class="chapter-head">
           <div>
-            <div class="chapter-num">01 · The Nose-Gene Blindfold</div>
-            <h3>Erase the gene's name—the virtual cell still predicts the right emergency from its network alone</h3>
+            <div class="chapter-num">Act I · Was That One Gene Just Luck?</div>
+            <h3>We blindfolded 59 human genes behind a silent nose receptor—and tested whether a dumb average could beat it</h3>
           </div>
           <div class="head-actions">
             <span id="ms-summary" class="ms-tag"></span>
             <button class="btn-ghost" data-toggle-cypher="cypher-summary">Show Cypher</button>
           </div>
         </div>
-        <div class="plain-hook">
-          <strong>Plain English:</strong> We renamed critical cell-survival genes to <code>OR1A1</code>—a smell receptor in
-          your nose that is <strong>0% active in blood cells</strong>—and handed the AI <em>only</em> their 20-partner network.
-          Removing the network collapses accuracy; keeping only the network recovers nearly the full score.
+        <div class="story-voice">
+          To make sure the AI wasn't peeking at gene names, we renamed <strong>59 vital human genes</strong> to
+          <code>OR1A1</code>—a smell receptor from your nose that is <strong>0% active in blood cells</strong> and absent
+          from the lab dataset—leaving <em>only</em> their 20-partner network. The blindfolded AI stayed nearly tied with
+          full-info predictions (<strong>+0.773 vs +0.785</strong>), while erasing the network collapsed accuracy
+          (<strong>p = 0.0068</strong>).
         </div>
         <pre id="cypher-summary" class="cypher-box"></pre>
         <div id="bars-summary" class="bar-chart"></div>
-        <div id="tbl-summary" class="table-wrap"></div>
+
+        <!-- Sparse neighbor intuitive duel -->
+        <div style="margin-top:22px;padding-top:18px;border-top:1px solid var(--border);">
+          <div class="chapter-head" style="margin-bottom:8px;">
+            <div>
+              <div class="chapter-num">Wait—Couldn't a Simple Calculator Just Average the Neighbors?</div>
+              <h3 style="font-size:20px;">In sparse neighborhoods (&le;4 lab-tested friends), CellGemma beats neighbor averaging 12 out of 17 times</h3>
+            </div>
+            <div class="head-actions">
+              <span id="ms-zeroshot" class="ms-tag"></span>
+              <button class="btn-ghost" data-toggle-cypher="cypher-zeroshot">Show Cypher</button>
+            </div>
+          </div>
+          <div class="story-voice">
+            When 18 of a gene's 20 friends are already in the lab dataset, averaging those friends is hard to beat.
+            The real test is the <strong>unmapped frontier</strong>: genes with <strong>0 to 4 lab-tested friends</strong>.
+            There, blindfolded CellGemma beats simple 1-hop averaging by <strong>+0.177</strong> (<code>+0.701</code> vs
+            <code>+0.525</code>, Wilcoxon <code>p = 0.0153</code>)—even predicting <code>GATA1</code> with <strong>zero</strong>
+            lab-tested neighbors!
+          </div>
+          <pre id="cypher-zeroshot" class="cypher-box"></pre>
+          <div id="sparse-duels" class="duel-strip"></div>
+
+          <details class="data-drawer">
+            <summary>Inspect full Relate benchmark &amp; 59-gene scoreboards (click to expand)</summary>
+            <div class="drawer-body">
+              <div class="controls-row">
+                <label>View:</label>
+                <select id="zs-filter">
+                  <option value="sparse">Sparse neighborhoods (&le;4 lab-tested neighbors, n=17)</option>
+                  <option value="all">All 59 blindfolded benchmark genes</option>
+                </select>
+                <label>System:</label>
+                <select id="zs-pathway"><option value="">All systems</option></select>
+              </div>
+              <div id="tbl-zeroshot" class="table-wrap" style="margin-bottom:14px;"></div>
+              <div id="tbl-summary" class="table-wrap"></div>
+            </div>
+          </details>
+        </div>
       </section>
 
-      <!-- Chapter 2 -->
-      <section class="chapter" id="ch-zeroshot">
-        <div class="chapter-head">
-          <div>
-            <div class="chapter-num">02 · Beyond Simple Neighbor Averages</div>
-            <h3>Where graph-conditioned AI beats 1-hop neighbor averaging</h3>
-          </div>
-          <div class="head-actions">
-            <span id="ms-zeroshot" class="ms-tag"></span>
-            <button class="btn-ghost" data-toggle-cypher="cypher-zeroshot">Show Cypher</button>
-          </div>
-        </div>
-        <div class="plain-hook">
-          <strong>Plain English:</strong> If 18 of a gene's 20 neighbors were already tested in the wet lab, averaging those
-          neighbors works well. Switch to <strong>Sparse neighborhoods (&le;4 lab-tested neighbors)</strong> to see where
-          CellGemma's graph reasoning beats the 1-hop average—even when <strong>0 neighbors</strong> were tested in the lab.
-        </div>
-        <div class="controls-row">
-          <label>View:</label>
-          <select id="zs-filter">
-            <option value="sparse">Sparse neighborhoods (&le;4 lab-tested neighbors)</option>
-            <option value="all">All benchmark genes</option>
-          </select>
-          <label>Biological system:</label>
-          <select id="zs-pathway"><option value="">All systems</option></select>
-        </div>
-        <pre id="cypher-zeroshot" class="cypher-box"></pre>
-        <div id="tbl-zeroshot" class="table-wrap"></div>
-      </section>
-
-      <!-- Chapter 3 -->
+      <!-- ACT II: Brain Transplant -->
       <section class="chapter" id="ch-swap">
         <div class="chapter-head">
           <div>
-            <div class="chapter-num">03 · The Graph Transplant</div>
-            <h3>Keep Gene A's name, transplant Gene B's network—the cell flips to Gene B</h3>
+            <div class="chapter-num">Act II · Force a Head-to-Head Duel</div>
+            <h3>The Brain Transplant: keep Gene A's real name, stitch on Gene B's network—who wins?</h3>
           </div>
           <div class="head-actions">
             <span id="ms-swap" class="ms-tag"></span>
             <button class="btn-ghost" data-toggle-cypher="cypher-swap">Show Cypher</button>
           </div>
         </div>
-        <div class="plain-hook">
-          <strong>Plain English:</strong> Every green cell below is a head-to-head duel between a gene's <strong>name</strong>
-          (row) and a <strong>transplanted partner network</strong> (column). Click any cell—try <code>CDK1</code> (Cell-Division
-          Switch) given <code>HSPA5</code>'s network (Protein-Folding Emergency)—to watch Relate verify every predicted alarm
-          gene against real wet-lab CRISPR data.
+        <div class="story-voice">
+          If the AI memorized flashcards, keeping a real gene's name (say <strong><code>CDK1</code></strong>, the
+          Cell-Division Switch) should trigger a cell-division alarm even if we swap its partner web. Instead, we ran all
+          <strong>30 cross-pathway transplants</strong> across 6 completely different cellular machines.
+          <strong>The transplanted network overrode the gene's real name 30 out of 30 times</strong> (<code>p = 9.31 × 10⁻¹⁰</code>).
+          Click any green tile below to perform the transplant live in Relate WASM.
         </div>
         <pre id="cypher-swap" class="cypher-box"></pre>
+
+        <!-- Dark 3b1b Visual Graft Canvas -->
+        <div class="svg-card-dark" style="margin-bottom:16px;">
+          <div class="svg-card-head">
+            <span id="graft-stage-title">Live Graph Transplant Verification</span>
+            <span id="graft-stage-stat"></span>
+          </div>
+          <svg id="graft-svg" viewBox="0 0 960 215" aria-label="Visual gene network transplant diagram"></svg>
+        </div>
+
         <div class="split-grid">
           <div>
             <div style="font-size:12px;color:var(--ink-muted);margin-bottom:8px;">
-              <strong>Rows:</strong> Gene name kept · <strong>Cols:</strong> Partner network transplanted · Cell shows wet-lab rank (#/2,058)
+              <strong>Try all 30 transplants:</strong> Row = Name kept · Column = Network grafted · Tile = Wet-lab rank of donor (#/2,058)
             </div>
             <div id="swap-matrix"></div>
           </div>
           <div>
-            <div id="transplant-card" class="transplant-card"></div>
+            <div id="swap-verdict-line" style="font-size:13.5px;font-weight:700;color:var(--accent);margin-bottom:8px;"></div>
             <div id="tbl-swap-detail" class="table-wrap"></div>
           </div>
         </div>
       </section>
 
-      <!-- Chapter 4 -->
+      <!-- ACT III: The 3-Wire Plot Twist (HSPA5 Competing Attractors) -->
       <section class="chapter" id="ch-phase">
         <div class="chapter-head">
           <div>
-            <div class="chapter-num">04 · Live Tipping Point (Phase Transition)</div>
-            <h3>Drag the slider: adding partner edges flips a silent nose gene between two real cellular alarms</h3>
+            <div class="chapter-num">Act III · The Plot Twist Inside One Gene</div>
+            <h3>A hidden 3-wire tug-of-war inside the virtual cell's brain</h3>
           </div>
           <div class="head-actions">
             <span id="ms-phase" class="ms-tag"></span>
             <button class="btn-ghost" data-toggle-cypher="cypher-phase">Show Cypher</button>
           </div>
         </div>
-        <div class="plain-hook">
-          <strong>Plain English:</strong> Watch what happens as we wire <code>HSPA5</code>'s partners one batch at a time onto
-          the silent nose gene <code>OR1A1</code>. At <strong>8–15 partners</strong>, the cell triggers <strong>Alarm A (Pause &amp;
-          Wait Stress)</strong>. Cross into the final 5 partners (<code>#16–20</code>) and a dense clique snaps the entire cell
-          into <strong>Alarm B (Emergency Protein-Folding Repair Crew)</strong>—matching real wet-lab <code>HSPA5</code> at
-          <strong>#3 out of 2,058</strong>!
+        <div class="story-voice">
+          Just when you think <em>"more partner edges simply means a stronger signal,"</em> something bizarre happens inside
+          <strong><code>HSPA5</code></strong> (the cell's master protein-folding guard). Walk through the <strong>4 steps
+          below</strong>: wiring 5 to 18 partners onto our blindfolded nose gene traps the cell in the <em>wrong</em>
+          emergency (<strong>Alarm A: Pause &amp; Stress</strong>). Adding all 20 finally flips it to <strong>Alarm B
+          (ER Repair Crew)</strong>. <strong>Now click Step 4 to snip just 3 sensor wires</strong>—it unlocks Alarm B
+          <em>immediately</em>, proving two sub-networks are literally playing tug-of-war inside the AI.
         </div>
         <pre id="cypher-phase" class="cypher-box"></pre>
+
+        <!-- 4-Step 3Blue1Brown Guided Walk-Through -->
+        <div class="guided-steps" id="hspa5-guided">
+          <button class="guided-step" data-guide="k3">
+            <div class="gs-num">Step 1 · k = 3</div>
+            <div class="gs-title">Too Quiet</div>
+            <div class="gs-desc">Only 3 partners wired—neither emergency alarm wakes up (0/4, 0/7).</div>
+          </button>
+          <button class="guided-step" data-guide="k15">
+            <div class="gs-num">Step 2 · k = 5–18</div>
+            <div class="gs-title">Trapped in Alarm A</div>
+            <div class="gs-desc">Even with 15–18 partners, the cell locks into generic Pause &amp; Stress (4/4 ISR, 0/7 UPR).</div>
+          </button>
+          <button class="guided-step" data-guide="k20">
+            <div class="gs-num">Step 3 · k = 20</div>
+            <div class="gs-title">Sudden Snap to Alarm B</div>
+            <div class="gs-desc">Adding the final folding clique outvotes the sensors → 7/7 ER Repair Crew (#3/2,058)!</div>
+          </button>
+          <button class="guided-step twist" data-guide="snip3">
+            <div class="gs-num">Step 4 · THE PLOT TWIST</div>
+            <div class="gs-title">Snip Just 3 Sensor Wires</div>
+            <div class="gs-desc">Delete EIF2AK3, ATF6 &amp; ERN1 → immediately unlocks 7/7 Alarm B!</div>
+          </button>
+        </div>
 
         <div class="scrubber-bar">
           <div class="scrubber-top">
@@ -165,21 +239,21 @@
             </div>
             <div id="step-pills" class="step-pills"></div>
           </div>
-          <input id="hspa5-slider" class="scrubber-range" type="range" min="0" max="5" step="1" value="4" />
+          <input id="hspa5-slider" class="scrubber-range" type="range" min="0" max="8" step="1" value="8" />
           <div id="hspa5-surgeries" class="surgery-row hidden"></div>
         </div>
 
-        <div class="split-grid">
-          <div class="svg-card">
+        <div class="split-grid equal">
+          <div class="svg-card-dark">
             <div class="svg-card-head">
               <span>Induced STRING Ego-Subgraph (live from Relate WASM)</span>
               <span id="svg-edge-count"></span>
             </div>
-            <svg id="hspa5-svg" viewBox="0 0 480 350" aria-label="HSPA5 induced STRING ego-subgraph"></svg>
+            <svg id="hspa5-svg" viewBox="0 0 480 355" aria-label="HSPA5 induced STRING ego-subgraph"></svg>
             <div class="legend-row">
-              <span><i class="legend-dot" style="background:#c8551f"></i>Sensors &amp; core partners (#1–15)</span>
-              <span><i class="legend-dot" style="background:#0d6e5b"></i>ERAD / folding trigger clique (#16–20)</span>
-              <span><i class="legend-dot" style="background:#d9d6cc"></i>Ablated / not yet added</span>
+              <span><i class="legend-dot" style="background:#ff6b6b"></i>3 UPR sensors (EIF2AK3, ATF6, ERN1)</span>
+              <span><i class="legend-dot" style="background:#ff922b"></i>Core partners (#1–15)</span>
+              <span><i class="legend-dot" style="background:#38d9a9"></i>ERAD/folding clique (#16–20)</span>
             </div>
           </div>
           <div>
@@ -189,98 +263,123 @@
             </div>
             <div id="hspa5-metrics"></div>
             <div class="meter-row">
-              <span><strong>Alarm A:</strong> Pause &amp; Stress (ISR)</span>
+              <span><strong>Alarm A:</strong> Pause &amp; Stress</span>
               <div class="meter-track"><div id="bar-isr" class="meter-fill isr" style="width:0%"></div></div>
               <span id="lbl-isr" class="num">0/4</span>
             </div>
             <div class="meter-row">
-              <span><strong>Alarm B:</strong> ER Repair Crew (UPR)</span>
+              <span><strong>Alarm B:</strong> ER Repair Crew</span>
               <div class="meter-track"><div id="bar-upr" class="meter-fill upr" style="width:0%"></div></div>
               <span id="lbl-upr" class="num">0/7</span>
             </div>
-            <div style="margin-top:14px;font-size:12px;color:var(--ink-muted);">Top cell alarm genes turned ON at this graph density:</div>
+            <div style="margin-top:14px;font-size:12px;color:var(--ink-muted);">Top cell alarm genes switched ON right now:</div>
             <div id="hspa5-pills" class="pill-list"></div>
           </div>
         </div>
       </section>
 
-      <!-- Chapter 5 -->
+      <!-- ACT IV: Unscreened Genes + Cypher 25 QPP + Honest Lie Detector -->
       <section class="chapter" id="ch-unscreened">
         <div class="chapter-head">
           <div>
-            <div class="chapter-num">05 · Unscreened Human Genes + Cypher 25 Quantified Path Patterns</div>
-            <h3>Predict what happens when you knock down genes never tested in this lab—and trace the graph bridge</h3>
+            <div class="chapter-num">Act IV · So Why Does This Matter?</div>
+            <h3>Peeking at 64 human genes never tested in this lab—with a built-in hallucination detector</h3>
           </div>
           <div class="head-actions">
             <span id="ms-bridge" class="ms-tag"></span>
             <button class="btn-ghost" data-toggle-cypher="cypher-unscreened">Show Cypher</button>
           </div>
         </div>
-        <div class="plain-hook">
-          <strong>Plain English:</strong> Most human genes were never tested in the Replogle K562 screen. Click any gene below
-          to run a <strong>Cypher 25 Quantified Path Pattern</strong> live inside Relate WebAssembly—tracing the exact 1–3 hop
-          protein bridges explaining <em>why</em> the virtual cell predicts it acts like a known wet-lab knockdown.
+        <div class="story-voice">
+          Roughly <strong>90% of human genes</strong> weren't knocked down in Replogle's essential K562 screen. Now that we
+          know CellGemma reads the network, we profiled <strong>64 unscreened human genes</strong>—and attached a
+          <strong>Trust Score (<code>KG Specificity</code>)</strong> that catches whenever the AI falls back to its
+          generic empty-cell guess. Click any gene on the left to watch <strong>Relate's Cypher 25 Quantified Path Pattern</strong>
+          trace the exact 1–3 hop protein bridge explaining <em>why</em> the AI predicts it behaves like a real lab knockdown.
         </div>
         <pre id="cypher-unscreened" class="cypher-box"></pre>
+
         <div class="split-grid">
           <div id="tbl-unscreened" class="table-wrap"></div>
           <div>
-            <div class="svg-card" style="margin-bottom:12px;">
+            <div id="bridge-explainer" class="bridge-explainer">Click a gene on the left to trace its 1–3 hop STRING causal bridges…</div>
+            <div class="svg-card-dark" style="margin-bottom:12px;">
               <div class="svg-card-head">
                 <span id="bridge-svg-title">1–3 Hop STRING Causal Bridge (Cypher 25 QPP)</span>
                 <span id="bridge-svg-ms"></span>
               </div>
-              <svg id="bridge-svg" viewBox="0 0 480 260" aria-label="Multi-hop STRING causal bridge graph"></svg>
+              <svg id="bridge-svg" viewBox="0 0 480 265" aria-label="Multi-hop STRING causal bridge graph"></svg>
             </div>
-            <div id="tbl-bridge" class="table-wrap"></div>
+            <details class="data-drawer">
+              <summary>Inspect raw Cypher 25 bridge paths</summary>
+              <div class="drawer-body">
+                <div id="tbl-bridge" class="table-wrap"></div>
+              </div>
+            </details>
           </div>
         </div>
-      </section>
 
-      <!-- Chapter 6 -->
-      <section class="chapter" id="ch-limits">
-        <div class="chapter-head">
-          <div>
-            <div class="chapter-num">06 · Where It Breaks (Honest Limits)</div>
-            <h3>When the network lacks blood-cell signal, the model falls back to its default baseline</h3>
+        <!-- Honest Limits / Lie Detector Audit -->
+        <div id="ch-limits" style="margin-top:22px;padding-top:18px;border-top:1px solid var(--border);">
+          <div class="chapter-head" style="margin-bottom:8px;">
+            <div>
+              <div class="chapter-num">Built-In Honesty · Where the Model Breaks</div>
+              <h3 style="font-size:20px;">16 / 59 blindfolded runs drift toward the generic blood-cell default—and Relate flags every one</h3>
+            </div>
+            <div class="head-actions">
+              <span id="ms-limits" class="ms-tag"></span>
+              <button class="btn-ghost" data-toggle-cypher="cypher-limits">Show Cypher</button>
+            </div>
           </div>
-          <div class="head-actions">
-            <span id="ms-limits" class="ms-tag"></span>
-            <button class="btn-ghost" data-toggle-cypher="cypher-limits">Show Cypher</button>
+          <div class="story-voice">
+            Not every partner network carries a loud K562 blood-cell signal. For weak or isolated systems (retromer, ion
+            transport, signaling), the blindfolded AI drifts back toward its empty-graph baseline (<code>cos_vs_null &ge; 0.45</code>).
+            Instead of hiding failures, every <code>:Run</code> node stores <code>kg_specificity</code> so downstream tools
+            know when to trust a prediction and when to abstain.
           </div>
+          <pre id="cypher-limits" class="cypher-box"></pre>
+          <details class="data-drawer">
+            <summary>Inspect all 16 flagged baseline-drift runs (click to expand)</summary>
+            <div class="drawer-body">
+              <div id="tbl-limits" class="table-wrap"></div>
+            </div>
+          </details>
         </div>
-        <div class="plain-hook">
-          <strong>Plain English:</strong> Not every partner network carries a sharp blood-cell alarm. For weak or isolated
-          pathways, the blinded nose gene falls back toward its empty-graph default (<code>cos_vs_null &ge; 0.45</code>).
-          Storing <code>kg_specificity</code> on every node lets Relate flag low-confidence predictions automatically.
-        </div>
-        <pre id="cypher-limits" class="cypher-box"></pre>
-        <div id="tbl-limits" class="table-wrap"></div>
       </section>
     </div>
 
-    <!-- Explore view -->
+    <!-- TAB 2: Live Arbitrary Cypher 25 Console -->
     <div id="view-explore" class="hidden">
       <section class="chapter">
         <div class="chapter-head">
           <div>
-            <div class="chapter-num">Explore · 16 Named Questions &amp; Live Cypher 25 Console</div>
-            <h3>Query the in-browser Relate 1.5.0 WebAssembly graph directly</h3>
+            <div class="chapter-num">Relate 1.5.0 WebAssembly · Open-Ended Graph Engine</div>
+            <h3>Run any Cypher 25 query live across 22,802 nodes &amp; 433,373 relationships</h3>
           </div>
         </div>
-        <div class="controls-row">
-          <label for="q-select">Named question:</label>
-          <select id="q-select"></select>
-          <button id="btn-run-q" class="btn-primary">Run Cypher</button>
-          <span id="explore-ms" style="font-family:var(--mono);font-size:12px;color:var(--ink-muted);"></span>
+        <div class="explore-banner">
+          <strong>Not limited to 16 presets:</strong> The dropdown below gives you <strong>16 curated starting questions</strong>,
+          but the editor runs <em>any</em> arbitrary Cypher 25 query directly in your browser's Relate WASM engine—the exact same
+          open-ended engine exposed via <code>cellgraft cypher</code> (CLI) and our read-only <strong>MCP server</strong> for AI agents.
         </div>
-        <div id="q-about" style="font-size:13px;color:var(--ink-muted);margin-bottom:8px;"></div>
-        <div id="q-params" class="controls-row"></div>
-        <textarea id="cypher-editor" class="console-box" spellcheck="false"></textarea>
-        <div id="explore-err" style="color:var(--danger);font-family:var(--mono);font-size:12px;margin-bottom:8px;"></div>
+        <div class="explore-controls">
+          <label for="q-select" style="font-size:13px;color:var(--ink-muted);">Preset shortcut:</label>
+          <select id="q-select"></select>
+          <button id="btn-run-q" class="btn-primary">Run Cypher 25</button>
+          <span id="explore-ms" class="ms-tag"></span>
+        </div>
+        <p id="q-about" class="lead" style="margin-bottom:10px;color:var(--ink-muted);font-size:13.5px;"></p>
+        <div id="q-params" class="param-row"></div>
+        <textarea id="cypher-editor" spellcheck="false"></textarea>
+        <div id="explore-err" class="error-msg"></div>
         <div id="tbl-explore" class="table-wrap"></div>
       </section>
     </div>
+
+    <footer>
+      <span>CellGraft · Embedded Relate 1.5.0 store (6.0 MB) · Runs 100% locally in WebAssembly, Python CLI, or MCP</span>
+      <span>Open data: CellGemma (Apache 2.0) · Replogle 2022 K562 &amp; STRING (CC BY 4.0) · Relate (Apache 2.0)</span>
+    </footer>
   </main>
 
   <script type="module" src="app.js"></script>

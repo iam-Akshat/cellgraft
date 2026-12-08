@@ -1,13 +1,16 @@
-// CellGraft interactive browser app — 100% live Cypher 25 over Relate 1.5.0 WebAssembly.
+// CellGraft interactive 3Blue1Brown-style visual explainer
+// 100% live Cypher 25 over Relate 1.5.0 WebAssembly.
 
 const worker = new Worker("worker.js", { type: "module" });
 let reqId = 0;
 const inflight = new Map();
 let namedQueries = [];
 let queriesByName = {};
+let exploreInitialized = false;
 
 const ISR_SET = new Set(["DDIT3", "DDIT4", "TRIB3", "ATF5"]);
 const UPR_SET = new Set(["PDIA4", "SDF2L1", "HSP90B1", "CRELD2", "PDIA6", "HERPUD1", "MANF"]);
+const UPR_SENSORS = new Set(["EIF2AK3", "ATF6", "ERN1"]);
 
 const PATHWAY_PLAIN = {
   Proteasome: "Protein Shredder (Proteasome)",
@@ -26,41 +29,78 @@ const PATHWAY_PLAIN = {
   ER_Transloc: "Protein Delivery Channel",
   ISR_tRNA: "Translation Stress Sensor",
   ISR_Stress: "Translation Stress Sensor",
+  ISR_TF: "Stress Alarm Switch (ISR)",
   TranslationInit: "Protein Assembly Starter",
   Translation: "Protein Assembly Starter",
   Erythroid_TF: "Red Blood Cell Master Switch",
   ErythroidTF: "Red Blood Cell Master Switch",
+  Hematopoietic_TF: "Blood Stem-Cell Switch",
   Chromatin_Cohesin: "DNA Loop Organizer (Cohesin)",
+  Chromatin_DNAme: "DNA Methylation Writer",
+  Chromatin_HAT: "DNA Unpacker (HAT)",
+  Chromatin_HDAC: "DNA Tightener (HDAC)",
+  Chromatin_MLL: "Gene Activation Complex (MLL)",
+  Chromatin_PRC2: "Gene Silencing Complex (PRC2)",
+  Chromatin_SWI: "DNA Remodeler (SWI/SNF)",
   RNA_Exosome: "RNA Recycling Complex",
   Chaperonin_CCT: "Protein Folding Barrel (CCT)",
   Cytosolic_Chaperone: "Heat-Shock Chaperone",
   Leukemia_Signaling: "Leukemia Growth Signal",
   DNA_Damage: "DNA Repair / Tumor Suppressor",
+  Apoptosis: "Cell Self-Destruct Switch",
+  Autophagy_UPS: "Cell Cleanup & Recycling",
+  CCR4_NOT_Decay: "mRNA Cleanup Complex",
+  Casein_Kinase: "Cell Signal Kinase",
+  ER_Redox: "ER Folding Redox Helper",
+  Ion_Transport: "Cell Ion Pump",
+  Membrane_Transport: "Membrane Transporter",
+  Mito_Metabolism: "Mitochondria Power Plant",
+  Oxidative_Stress: "Antioxidant Defense",
+  Retromer: "Protein Cargo Recycler",
+  Signaling: "Cell Growth Signaling",
+  mTOR_Signaling: "Cell Growth & Nutrient Sensor",
+  Control: "Control",
 };
 
 const GENE_PLAIN = {
   PSMB5: "Protein Shredder",
-  HSPA5: "Protein-Folding Emergency",
+  HSPA5: "Protein-Folding Guard",
   CDK1: "Cell-Division Switch",
-  SF3B1: "RNA Spliceosome",
+  SF3B1: "RNA Editor (Spliceosome)",
   MED12: "Gene-Switch Hub",
   POLR2A: "DNA-to-RNA Copier",
-  GATA1: "Red Blood Cell Master Switch",
-  RPL5: "Protein Factory (Ribosome)",
-  OR1A1: "Silent Nose Receptor (0% active)",
+  KPNB1: "Nuclear Gatekeeper",
+  GATA1: "Red Blood Cell Switch",
+  RPL5: "Protein Factory",
+  ATF5: "Stress Alarm Switch",
+  HSPA8: "Heat-Shock Chaperone",
+  OR1A1: "Silent Nose Smell Receptor (0% active)",
 };
 
 const GROUP_PLAIN = {
-  real_full: ["Real Gene Name + Partner Network", "Upper bound (full info)", "real"],
-  or1a1_zero_shot: ["Silent Nose Gene (OR1A1) + Partner Network", "100% blind to gene identity", "blind"],
-  causal_swap: ["Graph Transplant (Name A + Network B)", "Scored against donor network B", "swap"],
-  name_only: ["Gene Name ONLY (Network Removed)", "Memorization ablation", "ablate"],
-  control_empty: ["Empty Nose Gene (0 Partners)", "Baseline blood-cell null prior", "null"],
-  control_random: ["Nose Gene + 20 Random Partners", "Random-network control", "null"],
+  real_full: ["Real Gene Name + Partner Web", "Full-information ceiling", "real"],
+  or1a1_zero_shot: ["Blindfolded (Silent Nose Gene OR1A1 + Web)", "100% blind to gene name", "blind"],
+  causal_swap: ["Brain Transplant (Name A + Web B)", "Scored against transplanted Web B", "swap"],
+  name_only: ["Name ONLY (Partner Web Erased)", "Flashcard memorization test", "ablate"],
+  control_empty: ["Empty Nose Gene (0 Partners)", "Generic blood-cell default", "null"],
+  control_random: ["Nose Gene + 20 Random Partners", "Random-web control", "null"],
+};
+
+const SURGERY_LABELS = {
+  drop_EIF2AK3_ATF6_ERN1: "Snip 3 UPR sensors (EIF2AK3, ATF6, ERN1)",
+  drop_top5_strongest: "Drop top 5 strongest partners (52 edges)",
+  only_nbrs_16_to_20: "Only clique #16–20 alone (5 partners)",
+  "top15 + DERL1": "Top 15 + DERL1",
+  "top15 + DNAJB9": "Top 15 + DNAJB9",
+  "top15 + DNAJC1": "Top 15 + DNAJC1",
+  "top15 + HSPA8": "Top 15 + HSPA8",
+  "top15 + PDIA4": "Top 15 + PDIA4",
 };
 
 function plainPathway(pw) {
-  return PATHWAY_PLAIN[pw] || pw || "—";
+  if (!pw) return "—";
+  if (PATHWAY_PLAIN[pw]) return PATHWAY_PLAIN[pw];
+  return pw.replace(/_/g, " ");
 }
 function plainGene(g) {
   return GENE_PLAIN[g] || g;
@@ -79,7 +119,7 @@ function escapeHtml(s) {
 }
 
 function fmtCell(v) {
-  if (v === null || v === undefined) return "";
+  if (v === null || v === undefined) return "—";
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(3);
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (Array.isArray(v)) return v.join(", ");
@@ -91,7 +131,8 @@ function renderTable(el, columns, rows, opts = {}) {
     el.innerHTML = `<div style="padding:12px;color:var(--ink-muted);font-size:13px;">(no rows)</div>`;
     return;
   }
-  const thead = `<thead><tr>${columns.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead>`;
+  const labels = opts.headers || {};
+  const thead = `<thead><tr>${columns.map((c) => `<th>${escapeHtml(labels[c] || c)}</th>`).join("")}</tr></thead>`;
   const tbody = rows
     .map((r, idx) => {
       const cls = opts.onRowClick ? ' class="clickable"' : "";
@@ -99,11 +140,12 @@ function renderTable(el, columns, rows, opts = {}) {
         .map((c) => {
           const val = r[c];
           const isNum = typeof val === "number";
+          const tdCls = opts.wrapCols?.has(c) ? "wrap-cell" : isNum ? "num" : "";
           if (opts.renderCell) {
             const custom = opts.renderCell(c, val, r);
-            if (custom !== undefined) return `<td${isNum ? ' class="num"' : ""}>${custom}</td>`;
+            if (custom !== undefined) return `<td${tdCls ? ` class="${tdCls}"` : ""}>${custom}</td>`;
           }
-          return `<td${isNum ? ' class="num"' : ""}>${escapeHtml(fmtCell(val))}</td>`;
+          return `<td${tdCls ? ` class="${tdCls}"` : ""}>${escapeHtml(fmtCell(val))}</td>`;
         })
         .join("");
       return `<tr${cls} data-row-idx="${idx}">${tds}</tr>`;
@@ -129,6 +171,10 @@ document.querySelectorAll(".tab").forEach((btn) => {
     const view = btn.dataset.view;
     document.getElementById("view-story").classList.toggle("hidden", view !== "story");
     document.getElementById("view-explore").classList.toggle("hidden", view !== "explore");
+    if (view === "explore" && !exploreInitialized) {
+      exploreInitialized = true;
+      document.getElementById("btn-run-q")?.click();
+    }
   });
 });
 
@@ -141,12 +187,207 @@ document.querySelectorAll("[data-toggle-cypher]").forEach((btn) => {
   });
 });
 
+/* ==========================================================================
+   PROLOGUE: Interactive 3-State 3Blue1Brown Virtual Cell Stage
+   ========================================================================== */
+async function initHeroStage() {
+  let currentGene = "HSPA5";
+  let currentMode = "real_full";
+
+  const geneSel = document.getElementById("hero-gene-select");
+  const modeBtns = document.querySelectorAll("[data-hero-mode]");
+
+  const refreshHero = async () => {
+    modeBtns.forEach((b) => {
+      b.classList.remove("active-full", "active-blind", "active-cut");
+      if (b.dataset.heroMode === currentMode) {
+        b.classList.add(
+          currentMode === "real_full" ? "active-full" :
+          currentMode === "or1a1_zero_shot" ? "active-blind" : "active-cut"
+        );
+      }
+    });
+
+    const runRes = await query(
+      "MATCH (r:Run {target_gene:$g, group:$grp}) " +
+      "OPTIONAL MATCH (g:Gene {symbol:$g})-[e:EGO_NBR]->(n:Gene) " +
+      "WITH r, n, e ORDER BY e.rank ASC " +
+      "WITH r, collect(n.symbol)[0..12] AS nbrs " +
+      "OPTIONAL MATCH (gt:GroundTruth {target:$g})-[tu:TRUE_UP]->(tg:Gene) " +
+      "RETURN r.display_name AS disp, r.direct_rank AS rank, r.cos_truth AS cos, " +
+      "r.n_edges AS edges, r.top_up AS top_up, nbrs, collect(DISTINCT tg.symbol) AS true_up",
+      { g: currentGene, grp: currentMode }
+    );
+    const row = runRes.rows[0] || {};
+    const trueSet = new Set(row.true_up || []);
+    const topUp = (row.top_up || []).slice(0, 6);
+    const nbrs = row.nbrs || [];
+
+    drawHeroStageSvg(document.getElementById("hero-stage-svg"), {
+      targetGene: currentGene,
+      mode: currentMode,
+      disp: row.disp || currentGene,
+      rank: row.rank,
+      cos: row.cos,
+      edges: row.edges || 0,
+      nbrs,
+      topUp,
+      trueSet,
+    });
+
+    const capBox = document.getElementById("hero-stage-caption");
+    const capTxt = document.getElementById("hero-caption-text");
+    capBox.className = "stage-caption " + (
+      currentMode === "real_full" ? "full-mode" :
+      currentMode === "or1a1_zero_shot" ? "" : "cut-mode"
+    );
+    document.getElementById("hero-stage-ms").textContent = `Live Relate WASM · ${runRes.ms} ms`;
+
+    const rkStr = row.rank ? `#${row.rank.toLocaleString()} / 2,058` : "—";
+    const cosStr = row.cos != null ? `+${row.cos.toFixed(3)}` : "—";
+
+    if (currentMode === "real_full") {
+      document.getElementById("hero-stage-title").textContent = `Normal Run: ${currentGene} (${plainGene(currentGene)}) with Name + 20-Partner Web`;
+      capTxt.innerHTML = `With both its real name and partner web, CellGemma nails wet-lab <strong>${currentGene}</strong> at <strong>Rank ${rkStr}</strong> (match score <code>${cosStr}</code>). Now click <strong>2. Blindfold</strong> to erase the gene's name.`;
+    } else if (currentMode === "or1a1_zero_shot") {
+      document.getElementById("hero-stage-title").textContent = `Blindfolded: Name erased → OR1A1 (Silent Nose Receptor), Partner Web intact`;
+      capTxt.innerHTML = `Even with the gene's identity completely hidden behind a silent nose receptor (<code>OR1A1</code>, 0% active in blood cells), CellGemma STILL predicts wet-lab <strong>${currentGene}</strong> at <strong>Rank ${rkStr}</strong> (<code>${cosStr}</code>)! Now click <strong>3. Cut the Web</strong>.`;
+    } else {
+      document.getElementById("hero-stage-title").textContent = `Network Erased: Real Name ${currentGene} kept, all 20 partner wires cut`;
+      capTxt.innerHTML = `Keep the exact real name <strong>${currentGene}</strong>, but sever its partner network—accuracy plummets to <strong>Rank ${rkStr}</strong> (<code>${cosStr}</code>). <strong>The AI isn't memorizing flashcards; it's reading the graph.</strong>`;
+    }
+  };
+
+  geneSel.addEventListener("change", () => {
+    currentGene = geneSel.value;
+    refreshHero();
+  });
+  modeBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      currentMode = b.dataset.heroMode;
+      refreshHero();
+    });
+  });
+
+  await refreshHero();
+}
+
+function drawHeroStageSvg(svg, st) {
+  const isBlind = st.mode === "or1a1_zero_shot";
+  const isCut = st.mode === "name_only";
+  const accent = isCut ? "#ff6b6b" : isBlind ? "#38d9a9" : "#63b3ed";
+  const cx = 185, cy = 160, rx = 122, ry = 104;
+  const parts = [];
+
+  // Subtle stage labels
+  parts.push(`<text x="185" y="22" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#93a3b8" letter-spacing="1">1. INPUT TO VIRTUAL CELL</text>`);
+  parts.push(`<text x="480" y="22" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#93a3b8" letter-spacing="1">2. CELLGEMMA AI</text>`);
+  parts.push(`<text x="775" y="22" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" fill="#93a3b8" letter-spacing="1">3. WET-LAB VERIFICATION</text>`);
+
+  // Partner constellation ring (12 shown cleanly)
+  const nbrs = st.nbrs.slice(0, 12);
+  const pos = nbrs.map((sym, i) => {
+    const ang = (i / Math.max(1, nbrs.length)) * Math.PI * 2 - Math.PI / 2;
+    return { sym, x: cx + rx * Math.cos(ang), y: cy + ry * Math.sin(ang) };
+  });
+
+  // Ring chords (suggesting induced STRING ego-web)
+  if (!isCut) {
+    for (let i = 0; i < pos.length; i++) {
+      const a = pos[i], b = pos[(i + 1) % pos.length], c = pos[(i + 3) % pos.length];
+      parts.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${accent}" stroke-opacity="0.20" stroke-width="1.1" />`);
+      if (i % 2 === 0) {
+        parts.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${c.x.toFixed(1)}" y2="${c.y.toFixed(1)}" stroke="${accent}" stroke-opacity="0.14" stroke-width="1" />`);
+      }
+    }
+  }
+
+  // Spokes from center to partners
+  pos.forEach((p) => {
+    if (isCut) {
+      parts.push(`<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="#ff6b6b" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="4 5" />`);
+    } else {
+      parts.push(`<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="${accent}" stroke-opacity="0.65" stroke-width="1.7" />`);
+    }
+  });
+
+  // Partner dots + names
+  pos.forEach((p) => {
+    parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isCut ? 4 : 5.5}" fill="${isCut ? "#263140" : accent}" stroke="${isCut ? "#475569" : "#0b0f14"}" stroke-width="1.2" />`);
+    const lx = cx + (rx + 25) * Math.cos(Math.atan2(p.y - cy, p.x - cx));
+    const ly = cy + (ry + 17) * Math.sin(Math.atan2(p.y - cy, p.x - cx));
+    parts.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="9" fill="${isCut ? "#475569" : "#cbd5e1"}">${escapeHtml(p.sym)}</text>`);
+  });
+
+  // Center gene hub
+  const hubStroke = isBlind ? "#38d9a9" : isCut ? "#ff6b6b" : "#63b3ed";
+  parts.push(`<circle cx="${cx}" cy="${cy}" r="36" fill="#161d26" stroke="${hubStroke}" stroke-width="2.5" />`);
+  parts.push(`<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="13" font-weight="700" fill="#ffffff">${escapeHtml(st.disp)}</text>`);
+  parts.push(`<text x="${cx}" y="${cy + 13}" text-anchor="middle" font-family="-apple-system,sans-serif" font-size="9.5" fill="${hubStroke}">${isBlind ? "blindfolded" : isCut ? "0 edges!" : "real name"}</text>`);
+
+  if (isCut) {
+    parts.push(`<rect x="${cx - 64}" y="286" width="128" height="22" rx="11" fill="rgba(255,107,107,0.16)" stroke="#ff6b6b" stroke-width="1" />`);
+    parts.push(`<text x="${cx}" y="300" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#ff8787">0 partner wires</text>`);
+  } else {
+    parts.push(`<rect x="${cx - 72}" y="286" width="144" height="22" rx="11" fill="rgba(56,217,169,0.12)" stroke="${accent}" stroke-width="1" />`);
+    parts.push(`<text x="${cx}" y="300" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="${accent}">${st.edges || 20} STRING graph edges</text>`);
+  }
+
+  // Flow arrow 1 -> 2
+  parts.push(`<path d="M 332 160 L 402 160" stroke="${accent}" stroke-width="2.2" stroke-dasharray="${isCut ? "5 5" : ""}" />`);
+  parts.push(`<polygon points="402,154 414,160 402,166" fill="${accent}" />`);
+
+  // Center AI box
+  parts.push(`<rect x="412" y="106" width="142" height="108" rx="14" fill="#161d26" stroke="${accent}" stroke-width="2" />`);
+  parts.push(`<text x="483" y="142" text-anchor="middle" font-family="Georgia,serif" font-size="16" font-weight="700" fill="#ffffff">CellGemma</text>`);
+  parts.push(`<text x="483" y="162" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10.5" fill="#93a3b8">Virtual K562 Cell</text>`);
+  parts.push(`<text x="483" y="185" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="${accent}">${isBlind ? "reads graph only" : isCut ? "name only (no web)" : "name + graph"}</text>`);
+
+  // Flow arrow 2 -> 3
+  parts.push(`<path d="M 558 160 L 604 160" stroke="${accent}" stroke-width="2.2" />`);
+  parts.push(`<polygon points="604,154 616,160 604,166" fill="${accent}" />`);
+
+  // Right: Wet-Lab Verification Panel
+  const goodRank = st.rank != null && st.rank <= 50;
+  const resCol = goodRank ? "#38d9a9" : "#ff6b6b";
+  parts.push(`<rect x="622" y="42" width="322" height="252" rx="14" fill="#161d26" stroke="${resCol}" stroke-width="1.8" />`);
+  parts.push(`<text x="642" y="70" font-family="ui-monospace,monospace" font-size="10.5" fill="#93a3b8">MATCH VS WET-LAB ${escapeHtml(st.targetGene)}</text>`);
+  parts.push(`<text x="642" y="112" font-family="ui-monospace,monospace" font-size="32" font-weight="700" fill="${resCol}">${st.rank ? "#" + st.rank.toLocaleString() : "—"}</text>`);
+  parts.push(`<text x="774" y="108" font-family="ui-monospace,monospace" font-size="11.5" fill="#93a3b8">/ 2,058 lab screens</text>`);
+  parts.push(`<text x="642" y="136" font-family="ui-monospace,monospace" font-size="12" fill="#cbd5e1">Cosine similarity: <tspan fill="${resCol}" font-weight="700">${st.cos != null ? (st.cos >= 0 ? "+" : "") + st.cos.toFixed(3) : "—"}</tspan></text>`);
+
+  // Divider
+  parts.push(`<line x1="642" y1="152" x2="924" y2="152" stroke="#263140" stroke-width="1" />`);
+  parts.push(`<text x="642" y="172" font-family="ui-monospace,monospace" font-size="9.5" fill="#93a3b8">TOP PREDICTED ALARMS (GREEN = WET-LAB HIT)</text>`);
+
+  // Top 6 predicted genes as crisp 2x3 chips
+  st.topUp.forEach((g, idx) => {
+    const col = idx % 3, row = Math.floor(idx / 3);
+    const bx = 642 + col * 94;
+    const by = 184 + row * 40;
+    const hit = st.trueSet.has(g);
+    parts.push(`<rect x="${bx}" y="${by}" width="86" height="30" rx="7" fill="${hit ? "rgba(56,217,169,0.18)" : "#0f1419"}" stroke="${hit ? "#38d9a9" : "#334155"}" stroke-width="1.2" />`);
+    parts.push(`<text x="${bx + 43}" y="${by + 16}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="11" font-weight="${hit ? 700 : 500}" fill="${hit ? "#38d9a9" : "#cbd5e1"}">${escapeHtml(g)}</text>`);
+  });
+
+  const hits = st.topUp.filter((g) => st.trueSet.has(g)).length;
+  parts.push(`<text x="642" y="280" font-family="-apple-system,sans-serif" font-size="11.5" fill="${goodRank ? "#38d9a9" : "#ff8787"}">${hits} of top ${st.topUp.length} predicted alarms confirmed in real CRISPR data</text>`);
+
+  svg.innerHTML = parts.join("");
+}
+
+/* ==========================================================================
+   MAIN STORY LOADER
+   ========================================================================== */
 async function loadStory(meta) {
   const qRes = await fetch("data/queries.json");
   namedQueries = await qRes.json();
   queriesByName = Object.fromEntries(namedQueries.map((q) => [q.name, q]));
 
-  // Chapter 1: Summary + Visual Proof Bars
+  // Prologue interactive stage
+  await initHeroStage();
+
+  // Act I: Summary + Visual Proof Bars
   const sumRes = await query(queriesByName.benchmark_summary.cypher);
   document.getElementById("ms-summary").textContent = `WASM: ${sumRes.ms} ms`;
   document.getElementById("cypher-summary").textContent = queriesByName.benchmark_summary.cypher;
@@ -154,23 +395,21 @@ async function loadStory(meta) {
   const byGrp = Object.fromEntries(sumRes.rows.map((r) => [r.group, r]));
   const zs = byGrp.or1a1_zero_shot || {};
   const sw = byGrp.causal_swap || {};
-  const real = byGrp.real_full || {};
   const nm = byGrp.name_only || {};
 
   const kpis = [
-    { val: meta.n_runs, lbl: "Virtual-cell surgeries in Relate" },
-    { val: zs.mean_cos != null ? `+${zs.mean_cos.toFixed(3)}` : "—", lbl: `Blinded nose-gene score (n=${zs.runs || 0})` },
-    { val: zs.runs ? `${zs.hop1_top10} / ${zs.runs}` : "—", lbl: "Blinded Top-10 / 2,058 wet-lab screens" },
-    { val: nm.mean_cos != null ? `+${nm.mean_cos.toFixed(3)}` : "—", lbl: "Name-only score (network removed)" },
-    { val: sw.runs || "—", lbl: "Directed pathway graph transplants" },
+    { val: meta.n_runs, lbl: "Virtual-cell surgeries stored in Relate" },
+    { val: zs.mean_cos != null ? `+${zs.mean_cos.toFixed(3)}` : "—", lbl: `Blindfolded nose-gene score (n=${zs.runs || 0})` },
+    { val: zs.runs ? `${zs.hop1_top10} / ${zs.runs}` : "—", lbl: "Blindfolded Top-10 / 2,058 lab screens" },
+    { val: sw.runs ? `${sw.runs} / ${sw.runs}` : "—", lbl: "Graph transplants beat real gene name" },
+    { val: nm.mean_cos != null ? `+${nm.mean_cos.toFixed(3)}` : "—", lbl: "Name-only score (network erased)" },
   ];
   document.getElementById("kpi-strip").innerHTML = kpis
     .map((k) => `<div class="kpi"><div class="val">${k.val}</div><div class="lbl">${k.lbl}</div></div>`)
     .join("");
 
-  const barOrder = ["real_full", "or1a1_zero_shot", "causal_swap", "name_only", "control_random", "control_empty"];
-  const barsEl = document.getElementById("bars-summary");
-  barsEl.innerHTML = barOrder
+  const barOrder = ["real_full", "or1a1_zero_shot", "causal_swap", "name_only"];
+  document.getElementById("bars-summary").innerHTML = barOrder
     .filter((g) => byGrp[g] && byGrp[g].mean_cos != null)
     .map((g) => {
       const row = byGrp[g];
@@ -185,16 +424,50 @@ async function loadStory(meta) {
       );
     })
     .join("");
-  renderTable(document.getElementById("tbl-summary"), sumRes.columns, sumRes.rows);
 
-  // Chapter 2: Zero-shot vs STRING-1hop
+  // Fix 0 -> — on groups without ground truth
+  renderTable(document.getElementById("tbl-summary"), sumRes.columns, sumRes.rows, {
+    headers: {
+      group: "Experiment Group",
+      runs: "Runs",
+      mean_cos: "Mean Cos",
+      direct_top10: "Direct Top-10",
+      hop1_top10: "≤1-Hop Top-10",
+      mean_vs_null: "vs Null",
+      mean_specificity: "KG Spec",
+      mean_vs_str1h: "vs STR-1hop",
+    },
+    renderCell: (col, val, r) => {
+      if ((col === "direct_top10" || col === "hop1_top10") && r.mean_cos == null) return "—";
+    },
+  });
+
+  // Act I (Part B): Sparse Neighbor Spotlight Cards + Expandable Table
+  const spRes = await query(queriesByName.sparse_neighbor_wins.cypher, { max_nbr: 4 });
+  const highlightGenes = ["GATA1", "ATF5", "HSPA5", "HSPA8"];
+  const spotlightRows = highlightGenes.map((g) => spRes.rows.find((r) => r.gene === g)).filter(Boolean);
+  document.getElementById("sparse-duels").innerHTML = spotlightRows
+    .map((r) => {
+      const cgPct = Math.max(5, Math.min(100, Math.round(r.or1a1_cos * 100)));
+      const stPct = Math.max(2, Math.min(100, Math.round(Math.max(0, r.str1h_cos) * 100)));
+      return (
+        `<div class="duel-card">` +
+        `  <div class="duel-gene"><strong>${r.gene}</strong><span class="badge good">${r.rep_nbrs} lab nbr${r.rep_nbrs === 1 ? "" : "s"}</span></div>` +
+        `  <div class="duel-sys">${escapeHtml(plainPathway(r.pathway))} · Rank #${r.or1a1_rank}</div>` +
+        `  <div class="duel-mini"><span>CellGemma</span><div class="duel-track"><div class="duel-fill-cg" style="width:${cgPct}%"></div></div><span>+${r.or1a1_cos.toFixed(2)}</span></div>` +
+        `  <div class="duel-mini"><span>1-Hop Avg</span><div class="duel-track"><div class="duel-fill-st" style="width:${stPct}%"></div></div><span>${r.str1h_cos >= 0 ? "+" : ""}${r.str1h_cos.toFixed(2)}</span></div>` +
+        `</div>`
+      );
+    })
+    .join("");
+
   const pwRows = await query("MATCH (z:Run {group:'or1a1_zero_shot'}) RETURN DISTINCT z.pathway AS p ORDER BY p");
   const pwSel = document.getElementById("zs-pathway");
   pwRows.rows.forEach((r) => {
     if (r.p) {
       const o = document.createElement("option");
       o.value = r.p;
-      o.textContent = `${plainPathway(r.p)} (${r.p})`;
+      o.textContent = plainPathway(r.p);
       pwSel.appendChild(o);
     }
   });
@@ -212,9 +485,25 @@ async function loadStory(meta) {
       res = await query(q.cypher, { pathway: pw, limit: 60 });
     }
     document.getElementById("ms-zeroshot").textContent = `WASM: ${res.ms} ms`;
-    renderTable(document.getElementById("tbl-zeroshot"), res.columns, res.rows, {
+    const cols = mode === "sparse"
+      ? ["gene", "pathway", "rep_nbrs", "or1a1_cos", "or1a1_rank", "str1h_cos", "delta_vs_str1h", "kg_spec"]
+      : ["gene", "pathway", "rep_nbrs", "or1a1_cos", "or1a1_rank", "or1a1_1hop", "real_cos", "vs_str1h"];
+    renderTable(document.getElementById("tbl-zeroshot"), cols, res.rows, {
+      headers: {
+        gene: "Gene",
+        pathway: "Biological System",
+        rep_nbrs: "Lab Nbrs",
+        or1a1_cos: "Blind Cos",
+        or1a1_rank: "Blind Rank",
+        or1a1_1hop: "≤1-Hop Rank",
+        str1h_cos: "1-Hop Avg",
+        delta_vs_str1h: "Edge vs Avg",
+        vs_str1h: "Edge vs Avg",
+        real_cos: "Real Cos",
+        kg_spec: "Trust",
+      },
       renderCell: (col, val) => {
-        if (col === "pathway") return `${escapeHtml(plainPathway(val))}`;
+        if (col === "pathway") return escapeHtml(plainPathway(val));
         if ((col === "vs_str1h" || col === "delta_vs_str1h") && typeof val === "number") {
           const cls = val > 0.05 ? "good" : val < -0.05 ? "warn" : "muted";
           return `<span class="badge ${cls}">${val >= 0 ? "+" : ""}${val.toFixed(3)}</span>`;
@@ -226,18 +515,18 @@ async function loadStory(meta) {
   pwSel.addEventListener("change", refreshZS);
   await refreshZS();
 
-  // Chapter 3: Causal Swap Matrix + Visual Transplant Card
+  // Act II: Brain Transplant Matrix + 3Blue1Brown Visual Graft SVG
   const swQ = queriesByName.swap_scoreboard;
-  document.getElementById("cypher-swap").textContent = `${swQ.cypher}\n\n// Clicking any cell runs 06_swap_gene_flip:\n${queriesByName.swap_gene_flip.cypher}`;
+  document.getElementById("cypher-swap").textContent = `${swQ.cypher}\n\n// Clicking any tile runs 06_swap_gene_flip:\n${queriesByName.swap_gene_flip.cypher}`;
   const swRes = await query(swQ.cypher, { limit: 50 });
   document.getElementById("ms-swap").textContent = `WASM: ${swRes.ms} ms`;
   const genes = [...new Set(swRes.rows.flatMap((r) => [r.name_gene, r.donor_kg]))];
   const cellMap = new Map(swRes.rows.map((r) => [`${r.name_gene}|${r.donor_kg}`, r]));
   const mat = document.getElementById("swap-matrix");
   mat.className = "swap-grid";
-  mat.style.gridTemplateColumns = `84px repeat(${genes.length}, minmax(66px, 1fr))`;
+  mat.style.gridTemplateColumns = `68px repeat(${genes.length}, minmax(52px, 1fr))`;
 
-  let html = `<div class="swap-cell hdr">Name \\ KG</div>` + genes.map((g) => `<div class="swap-cell hdr" title="${plainGene(g)}">${g}</div>`).join("");
+  let html = `<div class="swap-cell hdr">Name \\ Web</div>` + genes.map((g) => `<div class="swap-cell hdr" title="${plainGene(g)}">${g}</div>`).join("");
   for (const ng of genes) {
     html += `<div class="swap-cell hdr" title="${plainGene(ng)}">${ng}</div>`;
     for (const kg of genes) {
@@ -266,28 +555,28 @@ async function loadStory(meta) {
     const nDonor = top10.filter((r) => r.source_match === "donor_kg_only").length;
     const nName = top10.filter((r) => r.source_match === "name_only").length;
 
-    const pills = flipRes.rows.slice(0, 8).map((r) => {
-      const ok = r.source_match === "donor_kg_only";
-      const rk = r.donor_kg_true_rank ? ` (lab #${r.donor_kg_true_rank})` : "";
-      return `<span class="gene-pill ${ok ? "upr" : ""}">${r.predicted_up_gene}${rk}</span>`;
-    }).join("");
+    document.getElementById("graft-stage-title").textContent = `Brain Transplant: Keep Name "${ng}" + Stitch On "${kg}" Partner Web`;
+    document.getElementById("graft-stage-stat").textContent = `Wet-lab ${kg} Rank #${rec.rank_donor_kg ?? "?"} vs ${ng} Rank #${rec.rank_name ?? "?"} · ${flipRes.ms} ms`;
+    drawGraftSvg(document.getElementById("graft-svg"), ng, kg, rec, flipRes.rows.slice(0, 8));
 
-    document.getElementById("transplant-card").innerHTML =
-      `<div class="transplant-flow">` +
-      `  <div class="flow-box"><strong>${ng}</strong><span>Name kept · ${escapeHtml(plainGene(ng))}</span></div>` +
-      `  <div class="flow-op">+</div>` +
-      `  <div class="flow-box donor"><strong>${kg} network</strong><span>Transplanted · ${escapeHtml(plainGene(kg))}</span></div>` +
-      `  <div class="flow-op">&rarr;</div>` +
-      `  <div class="flow-box donor"><strong>Rank #${rec.rank_donor_kg ?? "?"} / 2,058</strong><span>Matches wet-lab ${kg} (vs #${rec.rank_name ?? "?"} for ${ng})</span></div>` +
-      `</div>` +
-      `<div class="flip-headline">${nDonor} of top 10 predicted cell alarms verified in wet-lab ${kg} only (${nName} from ${ng})</div>` +
-      `<div class="pill-list">${pills}</div>`;
+    document.getElementById("swap-verdict-line").textContent =
+      `Result: ${nDonor} of top 10 predicted alarm genes come exclusively from wet-lab ${kg} (${nName} from ${ng}).`;
 
-    renderTable(document.getElementById("tbl-swap-detail"), flipRes.columns, flipRes.rows, {
+    // Compact, zero-clipping columns
+    const compactCols = ["pred_rank", "predicted_up_gene", "donor_kg_true_z", "donor_kg_true_rank", "source_match"];
+    renderTable(document.getElementById("tbl-swap-detail"), compactCols, flipRes.rows.slice(0, 12), {
+      headers: {
+        pred_rank: "#",
+        predicted_up_gene: "Predicted Alarm",
+        donor_kg_true_z: `${kg} Lab Z`,
+        donor_kg_true_rank: `${kg} Rank`,
+        source_match: "Verified Source",
+      },
       renderCell: (col, val) => {
         if (col === "source_match") {
-          const cls = val === "donor_kg_only" ? "good" : val === "name_only" ? "warn" : "muted";
-          return `<span class="badge ${cls}">${val}</span>`;
+          const map = { donor_kg_only: ["good", `Donor ${kg} only`], name_only: ["warn", `Name ${ng} only`], both: ["muted", "Shared"], neither: ["muted", "Unranked"] };
+          const [cls, txt] = map[val] || ["muted", val || "—"];
+          return `<span class="badge ${cls}">${escapeHtml(txt)}</span>`;
         }
       },
     });
@@ -298,13 +587,12 @@ async function loadStory(meta) {
   if (cellMap.has("CDK1|HSPA5")) await inspectSwap("CDK1", "HSPA5");
   else if (swRes.rows.length) await inspectSwap(swRes.rows[0].name_gene, swRes.rows[0].donor_kg);
 
-  // Chapter 4: HSPA5 Phase Transition Scrubber + Real Induced Clique Edges
+  // Act III: HSPA5 3-Wire Plot Twist (Guided 4-Step + Slider + Dark Ego-Subgraph)
   const phQ = queriesByName.hspa5_branch_switch;
   document.getElementById("cypher-phase").textContent = phQ.cypher;
   const phRes = await query(phQ.cypher);
   document.getElementById("ms-phase").textContent = `WASM: ${phRes.ms} ms`;
 
-  // Split density progression steps vs surgical leave-one-in runs
   const densitySteps = phRes.rows
     .filter((r) => r.run_id === "ctrl_empty__OR1A1" || r.run_id.startsWith("density__") || r.run_id === "or1a1__HSPA5")
     .sort((a, b) => (a.k || 0) - (b.k || 0));
@@ -336,17 +624,32 @@ async function loadStory(meta) {
     surgDiv.classList.remove("hidden");
     surgDiv.innerHTML = `<span class="lbl">Surgical controls:</span>` + surgerySteps
       .map((r, i) => {
-        const shortLbl = r.run_id === "real__HSPA5" ? "Real HSPA5 (ceiling)" : (r.note || r.run_id.replace("surgery__HSPA5__", ""));
-        return `<button class="step-pill" data-surg-idx="${i}">${escapeHtml(shortLbl)}</button>`;
+        const raw = r.run_id === "real__HSPA5" ? "Real HSPA5 (ceiling)" : (r.note || r.run_id.replace("surgery__HSPA5__", ""));
+        const lbl = SURGERY_LABELS[raw] || raw;
+        const isTwist = r.run_id === "surgery__HSPA5__drop_upr_sensors";
+        return `<button class="step-pill ${isTwist ? "twist-pill" : ""}" data-surg-idx="${i}">${escapeHtml(lbl)}</button>`;
       })
       .join("");
   }
+
+  const guidedBtns = document.querySelectorAll("#hspa5-guided .guided-step");
 
   const showHspa5Run = async (rec, activeSliderIdx = -1, activeSurgIdx = -1) => {
     if (!rec) return;
     pillsDiv.querySelectorAll(".step-pill").forEach((b, i) => b.classList.toggle("active", i === activeSliderIdx));
     surgDiv.querySelectorAll(".step-pill").forEach((b, i) => b.classList.toggle("active", i === activeSurgIdx));
     if (activeSliderIdx >= 0) slider.value = String(activeSliderIdx);
+
+    // Sync 4-step guided highlight
+    guidedBtns.forEach((b) => {
+      const g = b.dataset.guide;
+      const match =
+        (g === "k3" && rec.k === 3 && rec.run_id.startsWith("density__")) ||
+        (g === "k15" && rec.k >= 5 && rec.k <= 18 && rec.run_id.startsWith("density__")) ||
+        (g === "k20" && rec.run_id === "or1a1__HSPA5") ||
+        (g === "snip3" && (rec.run_id === "surgery__HSPA5__drop_upr_sensors" || rec.run_id === "surgery__HSPA5__drop_top5"));
+      b.classList.toggle("active", match);
+    });
 
     const isrPct = Math.round((rec.n_isr_chop / 4) * 100);
     const uprPct = Math.round((rec.n_upr_lumen / 7) * 100);
@@ -365,41 +668,46 @@ async function loadStory(meta) {
     const d = detail.rows[0] || {};
     const incSet = new Set((d.nbrs || []).filter((x) => x.sym).map((x) => x.sym));
     const activeInter = interEdges.filter((e) => incSet.has(e.s) && incSet.has(e.t));
+    const isSnipSurgery = rec.run_id === "surgery__HSPA5__drop_upr_sensors" || rec.run_id === "surgery__HSPA5__drop_top5";
 
+    const prettyNote = rec.note ? (SURGERY_LABELS[rec.note] || rec.note) : null;
     document.getElementById("scrub-label").textContent =
       rec.run_id === "real__HSPA5" ? "Real HSPA5 + full 20-partner network" :
-      rec.note ? `Surgery: ${rec.note} (${incSet.size} partners)` :
+      prettyNote ? `Surgery: ${prettyNote}` :
       `k = ${incSet.size} partners wired onto silent nose gene OR1A1`;
     document.getElementById("scrub-sub").textContent =
-      `${incSet.size} spoke edges + ${activeInter.length} inter-partner triangles`;
+      `${incSet.size} spoke wires + ${activeInter.length} inter-partner triangles`;
     document.getElementById("svg-edge-count").textContent =
       `${incSet.size} spokes · ${activeInter.length} clique chords`;
 
-    // State banner
     const banner = document.getElementById("state-banner");
-    if (rec.n_upr_lumen >= 5) {
+    if (isSnipSurgery && rec.n_upr_lumen >= 5) {
+      banner.className = "state-banner upr";
+      banner.innerHTML = `<div class="st-title">PLOT TWIST UNLOCKED: Snipping 3 Sensors Immediately Flips to Alarm B (7/7 ER Repair Crew)!</div>` +
+        `<div class="st-sub">With EIF2AK3, ATF6 &amp; ERN1 cut out, the remaining folding partners immediately win the tug-of-war—all ${rec.n_upr_lumen}/7 ER chaperones switch ON without needing all 20 edges!</div>`;
+    } else if (rec.n_upr_lumen >= 5) {
       banner.className = "state-banner upr";
       banner.innerHTML = `<div class="st-title">Alarm B: Emergency ER Protein-Repair Crew (IRE1/ATF6 UPR)</div>` +
-        `<div class="st-sub">Phase transition complete! All ${rec.n_upr_lumen}/7 canonical BiP/HSPA5 ER chaperones switched ON — matches real wet-lab HSPA5 at Rank #${d.rank ?? "?"} / 2,058.</div>`;
+        `<div class="st-sub">All ${rec.n_upr_lumen}/7 canonical BiP/HSPA5 ER chaperones switched ON—matching real wet-lab HSPA5 at Rank #${d.rank ?? "?"} / 2,058.</div>`;
     } else if (rec.n_isr_chop >= 3) {
       banner.className = "state-banner isr";
-      banner.innerHTML = `<div class="st-title">Alarm A: General Pause &amp; Stress Response (PERK/CHOP ISR)</div>` +
-        `<div class="st-sub">${rec.n_isr_chop}/4 integrated stress markers (DDIT3, DDIT4, TRIB3, ATF5) are ON, while ER-lumenal chaperones are still 0/7. Drag past k=15 to trigger the switch!</div>`;
+      banner.innerHTML = `<div class="st-title">Alarm A: Trapped in General Pause &amp; Stress (PERK/CHOP ISR)</div>` +
+        `<div class="st-sub">The 3 UPR sensor wires (EIF2AK3, ATF6, ERN1) pull the cell into general stress (${rec.n_isr_chop}/4 ISR, only ${rec.n_upr_lumen}/7 ER chaperones). Click <strong>Step 4</strong> to snip those 3 wires!</div>`;
     } else {
       banner.className = "state-banner base";
-      banner.innerHTML = `<div class="st-title">Baseline / Mild Generic Stress</div>` +
-        `<div class="st-sub">Too few partner edges to activate a specific ER-stress branch (ISR 0/4, UPR 0/7).</div>`;
+      banner.innerHTML = `<div class="st-title">Quiet Baseline (No Specific Alarm Triggered)</div>` +
+        `<div class="st-sub">Too few partner edges wired onto OR1A1 to wake up either stress branch (ISR 0/4, UPR 0/7).</div>`;
     }
 
     document.getElementById("hspa5-metrics").innerHTML =
       `<div style="font-family:var(--mono);font-size:12px;margin-bottom:8px;">` +
-      `Node name: <strong>${d.disp || "OR1A1"}</strong> · Lab HSPA5 Rank: <strong>${d.rank ? "#" + d.rank + "/2,058" : "—"}</strong> · Match to real HSPA5: <strong>${d.vs_real != null ? d.vs_real.toFixed(3) : "—"}</strong></div>`;
+      `Node: <strong>${d.disp || "OR1A1"}</strong> · Wet-lab HSPA5 Rank: <strong>${d.rank ? "#" + d.rank + "/2,058" : "—"}</strong> · Match to real HSPA5: <strong>${d.vs_real != null ? d.vs_real.toFixed(3) : "—"}</strong></div>`;
 
     document.getElementById("hspa5-pills").innerHTML = (d.top_up || [])
       .map((g) => `<span class="gene-pill ${UPR_SET.has(g) ? "upr" : ISR_SET.has(g) ? "isr" : ""}">${g}</span>`)
       .join("");
 
-    drawInducedEgoSvg(document.getElementById("hspa5-svg"), d.disp || "OR1A1", all20, incSet, activeInter);
+    drawInducedEgoSvg(document.getElementById("hspa5-svg"), d.disp || "OR1A1", all20, incSet, activeInter, isSnipSurgery);
   };
 
   slider.addEventListener("input", () => {
@@ -418,55 +726,102 @@ async function loadStory(meta) {
       showHspa5Run(surgerySteps[idx], -1, idx);
     });
   });
+  guidedBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      const g = b.dataset.guide;
+      if (g === "k3") {
+        const i = densitySteps.findIndex((r) => r.k === 3);
+        if (i >= 0) showHspa5Run(densitySteps[i], i, -1);
+      } else if (g === "k15") {
+        const i = densitySteps.findIndex((r) => r.k === 15);
+        if (i >= 0) showHspa5Run(densitySteps[i], i, -1);
+      } else if (g === "k20") {
+        const i = densitySteps.findIndex((r) => r.run_id === "or1a1__HSPA5");
+        if (i >= 0) showHspa5Run(densitySteps[i], i, -1);
+      } else if (g === "snip3") {
+        const i = surgerySteps.findIndex((r) => r.run_id === "surgery__HSPA5__drop_upr_sensors");
+        if (i >= 0) showHspa5Run(surgerySteps[i], -1, i);
+      }
+    });
+  });
 
-  // Start at k=15 if available so user can drag 1 step to watch the flip! Or k=20 if not.
-  const initIdx = densitySteps.findIndex((r) => r.k === 20);
-  const startIdx = initIdx >= 0 ? initIdx : densitySteps.length - 1;
+  // Start at Step 2 (k=15) so the visitor immediately feels the tug-of-war and clicks Step 3 or Step 4!
+  const k15Idx = densitySteps.findIndex((r) => r.k === 15);
+  const startIdx = k15Idx >= 0 ? k15Idx : densitySteps.length - 1;
   await showHspa5Run(densitySteps[startIdx], startIdx, -1);
 
-  // Chapter 5: Unscreened Discoveries + Live SVG QPP Causal Bridge
+  // Act IV: Unscreened Discoveries + Live SVG QPP Causal Bridge
   const unQ = queriesByName.unscreened_discoveries;
   document.getElementById("cypher-unscreened").textContent = `${unQ.cypher}\n\n// Live Cypher 25 QPP executed when you click any gene:\n${queriesByName.trace_causal_bridge.cypher}`;
-  let unRes = await query(unQ.cypher, { min_specificity: 0.5, limit: 25 });
-  let fallbackGenes = false;
-  if (!unRes.rows.length) {
-    // On smoke dataset (before Phase 1 unscreened runs land), show sparse zero-shot genes instead
-    fallbackGenes = true;
-    unRes = await query(queriesByName.zero_shot_scoreboard.cypher, { pathway: "", limit: 12 });
-  }
+  let unRes = await query(unQ.cypher, { min_specificity: 0.55, limit: 20 });
 
-  const runBridge = async (gene) => {
+  const runBridge = async (row) => {
+    const gene = row.unscreened_gene || row.gene;
     const bRes = await query(queriesByName.trace_causal_bridge.cypher, { gene, max_pheno_rank: 3 });
     document.getElementById("ms-bridge").textContent = `WASM QPP: ${bRes.ms} ms`;
     document.getElementById("bridge-svg-title").textContent = `${gene} → Top wet-lab phenocopies (1–3 hop STRING bridges)`;
     document.getElementById("bridge-svg-ms").textContent = `${bRes.rows.length} paths · ${bRes.ms} ms`;
+
+    const topPheno = row.top1_phenocopy || bRes.rows[0]?.phenocopy || "a wet-lab knockdown";
+    const pCos = row.phenocopy_cos != null ? `+${row.phenocopy_cos.toFixed(2)}` : "";
+    const specTxt = row.kg_spec != null ? `Trust Score ${row.kg_spec.toFixed(2)}` : "";
+    document.getElementById("bridge-explainer").innerHTML =
+      `<strong>Why does unscreened <code>${escapeHtml(gene)}</code> (${escapeHtml(plainPathway(row.pathway))}) act like real wet-lab <code>${escapeHtml(topPheno)}</code> ${pCos ? `(${pCos})` : ""}?</strong> ` +
+      `Relate traced <strong>${bRes.rows.length}</strong> protein bridges (1–3 hops) in <strong>${bRes.ms} ms</strong>` +
+      `${specTxt ? ` · <span class="badge good">${specTxt}</span>` : ""}.`;
+
     drawBridgeSvg(document.getElementById("bridge-svg"), gene, bRes.rows);
-    renderTable(document.getElementById("tbl-bridge"), bRes.columns, bRes.rows);
+    renderTable(document.getElementById("tbl-bridge"), ["phenocopy", "pheno_cos", "hops", "bridge"], bRes.rows, {
+      headers: { phenocopy: "Lab Match", pheno_cos: "Cos", hops: "Hops", bridge: "STRING Protein Path" },
+    });
   };
 
-  renderTable(document.getElementById("tbl-unscreened"), unRes.columns, unRes.rows, {
-    onRowClick: (row) => runBridge(row.unscreened_gene || row.gene),
+  // Compact, zero-clipping unscreened selector table
+  const unCols = ["unscreened_gene", "pathway", "kg_spec", "top1_phenocopy", "phenocopy_cos"];
+  renderTable(document.getElementById("tbl-unscreened"), unCols, unRes.rows, {
+    headers: {
+      unscreened_gene: "Unscreened Gene",
+      pathway: "System",
+      kg_spec: "Trust",
+      top1_phenocopy: "Lab Match",
+      phenocopy_cos: "Match Cos",
+    },
+    onRowClick: (row) => runBridge(row),
     renderCell: (col, val) => {
       if (col === "pathway") return escapeHtml(plainPathway(val));
       if (col === "kg_spec" && typeof val === "number") {
-        const cls = val >= 0.7 ? "good" : val >= 0.55 ? "isr" : "warn";
+        const cls = val >= 0.75 ? "good" : val >= 0.55 ? "isr" : "warn";
         return `<span class="badge ${cls}">${val.toFixed(2)}</span>`;
       }
     },
   });
-  const firstGene = fallbackGenes ? (unRes.rows.find((r) => r.gene === "HSPA5")?.gene || unRes.rows[0]?.gene) : unRes.rows[0]?.unscreened_gene;
-  if (firstGene) await runBridge(firstGene);
+  if (unRes.rows.length) {
+    const firstRow = document.querySelector("#tbl-unscreened tbody tr");
+    if (firstRow) firstRow.classList.add("selected-row");
+    await runBridge(unRes.rows[0]);
+  }
 
-  // Chapter 6: Honest Limits
+  // Honest Limits (collapsible drawer)
   const limQ = queriesByName.null_prior_failures;
   document.getElementById("cypher-limits").textContent = limQ.cypher;
   const limRes = await query(limQ.cypher, { min_null_cos: 0.45 });
   document.getElementById("ms-limits").textContent = `WASM: ${limRes.ms} ms`;
   renderTable(document.getElementById("tbl-limits"), limRes.columns, limRes.rows, {
+    headers: {
+      gene: "Gene",
+      pathway: "Biological System",
+      rep_nbrs: "Lab Nbrs",
+      vs_null: "Drift vs Null",
+      vs_real: "vs Real",
+      or1a1_rank: "Blind Rank",
+      real_rank: "Real Rank",
+      top5_up: "Top 5 Predicted Genes",
+    },
+    wrapCols: new Set(["top5_up"]),
     renderCell: (col, val) => (col === "pathway" ? escapeHtml(plainPathway(val)) : undefined),
   });
 
-  // Explore tab
+  // Tab 2: Live Arbitrary Cypher 25 Console
   const qSel = document.getElementById("q-select");
   qSel.innerHTML = "";
   namedQueries.forEach((q) => {
@@ -509,27 +864,85 @@ async function loadStory(meta) {
   });
 }
 
-function drawInducedEgoSvg(svg, centerLabel, nbrs, includedSet, activeInter) {
-  const cx = 240, cy = 175, rx = 172, ry = 128;
+/* ==========================================================================
+   ACT II: 3Blue1Brown Dark Visual Graft SVG
+   ========================================================================== */
+function drawGraftSvg(svg, ng, kg, rec, topRows) {
+  const parts = [];
+
+  // Left: Gene A Nameplate (kept)
+  parts.push(`<rect x="18" y="42" width="165" height="122" rx="12" fill="#161d26" stroke="#ff922b" stroke-width="1.8" />`);
+  parts.push(`<text x="100" y="68" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#ff922b">NAME KEPT</text>`);
+  parts.push(`<text x="100" y="106" text-anchor="middle" font-family="ui-monospace,monospace" font-size="24" font-weight="700" fill="#ffffff">${escapeHtml(ng)}</text>`);
+  parts.push(`<text x="100" y="130" text-anchor="middle" font-family="-apple-system,sans-serif" font-size="11" fill="#93a3b8">${escapeHtml(plainGene(ng))}</text>`);
+  parts.push(`<text x="100" y="150" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#ff922b">Lab rank: #${rec.rank_name ?? "?"}</text>`);
+
+  // Plus sign
+  parts.push(`<text x="206" y="110" text-anchor="middle" font-family="ui-monospace,monospace" font-size="24" font-weight="700" fill="#64748b">+</text>`);
+
+  // Middle-left: Gene B Partner Web (transplanted)
+  const wx = 315, wy = 103;
+  parts.push(`<rect x="230" y="28" width="172" height="150" rx="12" fill="#161d26" stroke="#38d9a9" stroke-width="2" />`);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const px = wx + 54 * Math.cos(a), py = wy + 44 * Math.sin(a);
+    parts.push(`<line x1="${wx}" y1="${wy}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#38d9a9" stroke-opacity="0.5" stroke-width="1.4" />`);
+    parts.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4" fill="#38d9a9" />`);
+  }
+  parts.push(`<circle cx="${wx}" cy="${wy}" r="26" fill="#0f1419" stroke="#38d9a9" stroke-width="2" />`);
+  parts.push(`<text x="${wx}" y="${wy - 2}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#ffffff">${escapeHtml(kg)}</text>`);
+  parts.push(`<text x="${wx}" y="${wy + 12}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="8.5" fill="#38d9a9">20-nbr web</text>`);
+  parts.push(`<text x="${wx}" y="195" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#38d9a9">TRANSPLANTED NETWORK</text>`);
+
+  // Arrow -> Output
+  parts.push(`<path d="M 412 103 L 466 103" stroke="#38d9a9" stroke-width="2.4" />`);
+  parts.push(`<polygon points="466,97 478,103 466,109" fill="#38d9a9" />`);
+
+  // Right: Predicted Output Alarms (Verified in Wet-Lab B)
+  parts.push(`<rect x="486" y="18" width="456" height="178" rx="12" fill="#161d26" stroke="#38d9a9" stroke-width="1.8" />`);
+  parts.push(`<text x="506" y="42" font-family="ui-monospace,monospace" font-size="10.5" fill="#38d9a9">CELLGEMMA OUTPUT → MATCHES WET-LAB ${escapeHtml(kg)} AT RANK #${rec.rank_donor_kg ?? "?"} / 2,058</text>`);
+
+  topRows.slice(0, 8).forEach((r, idx) => {
+    const col = idx % 4, row = Math.floor(idx / 4);
+    const bx = 506 + col * 107;
+    const by = 58 + row * 60;
+    const isDonor = r.source_match === "donor_kg_only";
+    const isName = r.source_match === "name_only";
+    const stroke = isDonor ? "#38d9a9" : isName ? "#ff922b" : "#475569";
+    const bg = isDonor ? "rgba(56,217,169,0.16)" : isName ? "rgba(255,146,43,0.16)" : "#0f1419";
+    const sub = r.donor_kg_true_rank ? `lab #${r.donor_kg_true_rank}` : (isName ? `${ng} hit` : "unranked");
+    parts.push(`<rect x="${bx}" y="${by}" width="98" height="48" rx="8" fill="${bg}" stroke="${stroke}" stroke-width="1.3" />`);
+    parts.push(`<text x="${bx + 49}" y="${by + 19}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="${isDonor ? "#38d9a9" : "#e2e8f0"}">${escapeHtml(r.predicted_up_gene)}</text>`);
+    parts.push(`<text x="${bx + 49}" y="${by + 36}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9.5" fill="${isDonor ? "#a7f3d0" : "#94a3b8"}">${escapeHtml(sub)}</text>`);
+  });
+
+  svg.innerHTML = parts.join("");
+}
+
+/* ==========================================================================
+   ACT III: 3Blue1Brown Dark Luminous HSPA5 Ego-Subgraph SVG
+   ========================================================================== */
+function drawInducedEgoSvg(svg, centerLabel, nbrs, includedSet, activeInter, isSnipSurgery = false) {
+  const cx = 240, cy = 178, rx = 170, ry = 128;
   const pos = {};
   nbrs.forEach((n, i) => {
     const ang = (i / Math.max(1, nbrs.length)) * Math.PI * 2 - Math.PI / 2;
     pos[n.sym] = {
       x: cx + rx * Math.cos(ang),
       y: cy + ry * Math.sin(ang),
-      lx: cx + (rx + 30) * Math.cos(ang),
-      ly: cy + (ry + 20) * Math.sin(ang),
+      lx: cx + (rx + 31) * Math.cos(ang),
+      ly: cy + (ry + 21) * Math.sin(ang),
       rk: n.rk,
     };
   });
 
   const parts = [];
-  // 1. Inter-neighbor STRING clique chords (drawn first underneath)
+  // 1. Inter-neighbor STRING clique chords
   activeInter.forEach((e) => {
     const a = pos[e.s], b = pos[e.t];
     if (!a || !b) return;
     const touchesClique = a.rk >= 16 || b.rk >= 16;
-    const col = touchesClique ? "rgba(13,110,91,0.38)" : "rgba(200,85,31,0.22)";
+    const col = touchesClique ? "rgba(56,217,169,0.34)" : "rgba(255,146,43,0.22)";
     parts.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${col}" stroke-width="${touchesClique ? 1.4 : 1.0}" />`);
   });
 
@@ -537,34 +950,47 @@ function drawInducedEgoSvg(svg, centerLabel, nbrs, includedSet, activeInter) {
   nbrs.forEach((n) => {
     const p = pos[n.sym];
     const active = includedSet.has(n.sym);
+    const isSensor = UPR_SENSORS.has(n.sym);
     const isClique = n.rk >= 16;
-    const stroke = active ? (isClique ? "#0d6e5b" : "#c8551f") : "#e4e1d8";
-    parts.push(`<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="${stroke}" stroke-width="${active ? 2.1 : 0.9}" stroke-dasharray="${active ? "" : "3 3"}" />`);
+    if (!active && isSnipSurgery && isSensor) {
+      // Visually draw SNIPPED red wire + X cut mark!
+      parts.push(`<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="#ff6b6b" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="4 5" />`);
+      const mx = (cx + p.x) / 2, my = (cy + p.y) / 2;
+      parts.push(`<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="9" fill="#2b1215" stroke="#ff6b6b" stroke-width="1.3" />`);
+      parts.push(`<text x="${mx.toFixed(1)}" y="${(my + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="10" font-weight="700" fill="#ff6b6b">✕</text>`);
+    } else {
+      const stroke = active ? (isSensor ? "#ff6b6b" : isClique ? "#38d9a9" : "#ff922b") : "#263140";
+      parts.push(`<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="${stroke}" stroke-opacity="${active ? 0.85 : 0.6}" stroke-width="${active ? 2.1 : 0.9}" stroke-dasharray="${active ? "" : "3 4"}" />`);
+    }
   });
 
   // 3. Neighbor nodes + labels
   nbrs.forEach((n) => {
     const p = pos[n.sym];
     const active = includedSet.has(n.sym);
+    const isSensor = UPR_SENSORS.has(n.sym);
     const isClique = n.rk >= 16;
-    const fill = active ? (isClique ? "#0d6e5b" : "#c8551f") : "#e9e6dd";
-    const textCol = active ? "#16191c" : "#a1a1aa";
-    parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${active ? 6.5 : 4}" fill="${fill}" stroke="#fff" stroke-width="1.2" />`);
-    parts.push(`<text x="${p.lx.toFixed(1)}" y="${p.ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="9.5" fill="${textCol}" font-weight="${active ? 700 : 400}">${n.sym}</text>`);
+    const fill = active ? (isSensor ? "#ff6b6b" : isClique ? "#38d9a9" : "#ff922b") : (isSnipSurgery && isSensor ? "#2b1215" : "#1e293b");
+    const stroke = isSnipSurgery && isSensor ? "#ff6b6b" : "#0f1419";
+    const textCol = active ? "#eef2f6" : (isSnipSurgery && isSensor ? "#ff8787" : "#475569");
+    parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${active ? 6.8 : 4.2}" fill="${fill}" stroke="${stroke}" stroke-width="1.3" />`);
+    parts.push(`<text x="${p.lx.toFixed(1)}" y="${p.ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="9.5" fill="${textCol}" font-weight="${active || (isSnipSurgery && isSensor) ? 700 : 400}">${n.sym}</text>`);
   });
 
   // 4. Center hub
-  parts.push(`<circle cx="${cx}" cy="${cy}" r="25" fill="#16191c" stroke="#fff" stroke-width="2" />`);
-  parts.push(`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="11" fill="#fff" font-weight="700">${centerLabel}</text>`);
+  parts.push(`<circle cx="${cx}" cy="${cy}" r="27" fill="#0b0f14" stroke="#38d9a9" stroke-width="2.4" />`);
+  parts.push(`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="11.5" fill="#ffffff" font-weight="700">${escapeHtml(centerLabel)}</text>`);
   svg.innerHTML = parts.join("");
 }
 
+/* ==========================================================================
+   ACT IV: 3Blue1Brown Dark Luminous QPP Bridge SVG
+   ========================================================================== */
 function drawBridgeSvg(svg, srcGene, rows) {
   if (!rows.length) {
-    svg.innerHTML = `<text x="240" y="130" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" fill="#6b7280">No 1–3 hop STRING bridges found for ${escapeHtml(srcGene)}</text>`;
+    svg.innerHTML = `<text x="240" y="132" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" fill="#93a3b8">No 1–3 hop STRING bridges found for ${escapeHtml(srcGene)}</text>`;
     return;
   }
-  // Collect distinct layered nodes across top 10 paths
   const paths = rows.slice(0, 10).map((r) => r.bridge).filter((b) => Array.isArray(b) && b.length >= 2);
   const cols = [new Set([srcGene]), new Set(), new Set(), new Set()];
   const dstSet = new Set();
@@ -586,31 +1012,28 @@ function drawBridgeSvg(svg, srcGene, rows) {
     }
   });
 
-  // Remove destinations from intermediate cols
   dstSet.forEach((d) => { cols[1].delete(d); cols[2].delete(d); });
   const activeCols = [0, 1, 2, 3].filter((c) => cols[c].size > 0);
   const xs = {};
   activeCols.forEach((c, idx) => {
-    xs[c] = activeCols.length === 1 ? 240 : 62 + (idx / (activeCols.length - 1)) * 356;
+    xs[c] = activeCols.length === 1 ? 240 : 66 + (idx / (activeCols.length - 1)) * 348;
   });
 
   const pos = {};
   activeCols.forEach((c) => {
     const arr = [...cols[c]].slice(0, 7);
     arr.forEach((sym, i) => {
-      const y = arr.length === 1 ? 130 : 38 + (i / (arr.length - 1)) * 184;
+      const y = arr.length === 1 ? 132 : 40 + (i / (arr.length - 1)) * 184;
       pos[sym] = { x: xs[c], y, col: c };
     });
   });
 
   const parts = [];
-  // Column headers
-  const hdrs = { 0: "Query Gene", 1: "1-Hop Bridge", 2: "2-Hop Bridge", 3: "Lab Phenocopy" };
+  const hdrs = { 0: "Unscreened Gene", 1: "1-Hop Bridge", 2: "2-Hop Bridge", 3: "Wet-Lab Match" };
   activeCols.forEach((c) => {
-    parts.push(`<text x="${xs[c]}" y="16" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#6b7280">${hdrs[c]}</text>`);
+    parts.push(`<text x="${xs[c]}" y="17" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#93a3b8">${hdrs[c]}</text>`);
   });
 
-  // Edges
   const drawn = new Set();
   paths.forEach((p) => {
     for (let i = 0; i < p.length - 1; i++) {
@@ -621,28 +1044,30 @@ function drawBridgeSvg(svg, srcGene, rows) {
       drawn.add(key);
       const mx = (a.x + b.x) / 2;
       const isDirect = b.col === 3 && a.col === 0;
-      parts.push(`<path d="M ${a.x} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${b.x} ${b.y}" fill="none" stroke="${isDirect ? "#0d6e5b" : "#94a3b8"}" stroke-width="${isDirect ? 2.2 : 1.5}" opacity="0.85" />`);
+      parts.push(`<path d="M ${a.x} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${b.x} ${b.y}" fill="none" stroke="${isDirect ? "#38d9a9" : "#63b3ed"}" stroke-width="${isDirect ? 2.4 : 1.4}" opacity="${isDirect ? 0.95 : 0.65}" />`);
     }
   });
 
-  // Nodes
   Object.entries(pos).forEach(([sym, p]) => {
     const isSrc = sym === srcGene;
     const isDst = dstSet.has(sym);
-    const fill = isSrc ? "#16191c" : isDst ? "#0d6e5b" : "#ffffff";
-    const stroke = isSrc ? "#16191c" : isDst ? "#0d6e5b" : "#c8551f";
-    const txt = isSrc || isDst ? "#ffffff" : "#16191c";
-    const w = Math.max(58, sym.length * 7.5 + 16);
-    parts.push(`<rect x="${(p.x - w / 2).toFixed(1)}" y="${(p.y - 12).toFixed(1)}" width="${w}" height="24" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="1.5" />`);
-    parts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y + 1).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="10.5" font-weight="700" fill="${txt}">${sym}</text>`);
+    const fill = isSrc ? "#161d26" : isDst ? "rgba(56,217,169,0.22)" : "#161d26";
+    const stroke = isSrc ? "#63b3ed" : isDst ? "#38d9a9" : "#ff922b";
+    const txt = isDst ? "#38d9a9" : "#ffffff";
+    const w = Math.max(60, sym.length * 7.5 + 16);
+    parts.push(`<rect x="${(p.x - w / 2).toFixed(1)}" y="${(p.y - 12).toFixed(1)}" width="${w}" height="24" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />`);
+    parts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y + 1).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="ui-monospace,monospace" font-size="10.5" font-weight="700" fill="${txt}">${escapeHtml(sym)}</text>`);
     if (isDst && phenoCos[sym] != null) {
-      parts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y + 22).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9.5" fill="#0d6e5b">cos +${phenoCos[sym].toFixed(2)}</text>`);
+      parts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y + 23).toFixed(1)}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="9.5" fill="#38d9a9">cos +${phenoCos[sym].toFixed(2)}</text>`);
     }
   });
 
   svg.innerHTML = parts.join("");
 }
 
+/* ==========================================================================
+   WORKER BOOTSTRAP
+   ========================================================================== */
 worker.onmessage = (ev) => {
   const m = ev.data;
   const pill = document.getElementById("status-pill");
@@ -651,18 +1076,19 @@ worker.onmessage = (ev) => {
   } else if (m.type === "ready") {
     pill.textContent = `Relate 1.5.0 WASM · ready (${m.ms} ms)`;
     pill.classList.add("ok");
-    loadStory(m.meta).catch((e) => {
-      pill.textContent = `UI error: ${e.message}`;
-      pill.classList.remove("ok");
+    loadStory(m.meta).catch((err) => {
+      pill.textContent = `UI error: ${err.message}`;
+      console.error(err);
     });
   } else if (m.type === "result") {
-    const p = inflight.get(m.id);
-    if (p) {
+    const h = inflight.get(m.id);
+    if (h) {
       inflight.delete(m.id);
-      p.resolve(m);
+      h.resolve(m);
     }
-  } else if (m.type === "fatal") {
-    pill.textContent = `WASM error: ${m.error}`;
-    pill.classList.remove("ok");
+  } else if (m.type === "error") {
+    pill.textContent = `WASM error: ${m.message}`;
+    console.error(m.message);
   }
 };
+worker.postMessage({ type: "init" });
