@@ -1,0 +1,145 @@
+[
+  {
+    "name": "overview",
+    "title": "Store overview",
+    "about": "Counts of nodes by label and relationships by type across the CellGraft Relate store.",
+    "params": {},
+    "cypher": "MATCH (n)\nWITH labels(n)[0] AS label, count(*) AS count\nRETURN 'node' AS kind, label AS name, count\nORDER BY count DESC"
+  },
+  {
+    "name": "benchmark_summary",
+    "title": "Benchmark summary by experiment group",
+    "about": "Aggregate accuracy, retrieval rank, STRING-1hop delta, and KG specificity across every Run group.",
+    "params": {},
+    "cypher": "MATCH (r:Run)\nWITH r.group AS group,\n     count(r) AS runs,\n     round(avg(r.cos_truth) * 1000) / 1000.0 AS mean_cos,\n     sum(CASE WHEN r.direct_rank IS NOT NULL AND r.direct_rank <= 10 THEN 1 ELSE 0 END) AS direct_top10,\n     sum(CASE WHEN r.hop1_rank IS NOT NULL AND r.hop1_rank <= 10 THEN 1 ELSE 0 END) AS hop1_top10,\n     round(avg(r.cos_vs_null) * 1000) / 1000.0 AS mean_vs_null,\n     round(avg(r.kg_specificity) * 1000) / 1000.0 AS mean_specificity,\n     round(avg(r.delta_vs_string) * 1000) / 1000.0 AS mean_vs_str1h\nRETURN group, runs, mean_cos, direct_top10, hop1_top10, mean_vs_null, mean_specificity, mean_vs_str1h\nORDER BY runs DESC, group ASC"
+  },
+  {
+    "name": "zero_shot_scoreboard",
+    "title": "Zero-shot (OR1A1) vs Real vs STRING-1hop scoreboard",
+    "about": "Side-by-side comparison of blinded single-token OR1A1 runs against real-name runs and the STRING 1-hop baseline.",
+    "params": {
+      "pathway": "",
+      "limit": 60
+    },
+    "cypher": "MATCH (z:Run {group: 'or1a1_zero_shot'})-[:TARGETED]->(g:Gene)\nOPTIONAL MATCH (r:Run {group: 'real_full'})-[:TARGETED]->(g)\nWHERE $pathway = '' OR z.pathway = $pathway\nRETURN g.symbol AS gene,\n       z.pathway AS pathway,\n       g.n_rep_nbrs AS rep_nbrs,\n       z.cos_truth AS or1a1_cos,\n       z.direct_rank AS or1a1_rank,\n       z.hop1_rank AS or1a1_1hop,\n       r.cos_truth AS real_cos,\n       r.direct_rank AS real_rank,\n       z.string_1hop_cos AS str1h_cos,\n       z.delta_vs_string AS vs_str1h,\n       z.kg_specificity AS kg_spec,\n       z.top1_match AS top1_match\nORDER BY z.direct_rank ASC, z.cos_truth DESC\nLIMIT $limit"
+  },
+  {
+    "name": "sparse_neighbor_wins",
+    "title": "Sparse-neighbor zero-shot wins over STRING 1-hop",
+    "about": "Genes with few Replogle-screened STRING neighbors (<= max_nbr) where graph-conditioned CellGemma beats 1-hop neighbor averaging.",
+    "params": {
+      "max_nbr": 4
+    },
+    "cypher": "MATCH (z:Run {group: 'or1a1_zero_shot'})-[:TARGETED]->(g:Gene)\nWHERE g.n_rep_nbrs <= $max_nbr\nOPTIONAL MATCH (r:Run {group: 'real_full'})-[:TARGETED]->(g)\nRETURN g.symbol AS gene,\n       z.pathway AS pathway,\n       g.n_rep_nbrs AS rep_nbrs,\n       z.cos_truth AS or1a1_cos,\n       z.direct_rank AS or1a1_rank,\n       z.string_1hop_cos AS str1h_cos,\n       z.delta_vs_string AS delta_vs_str1h,\n       r.cos_truth AS real_cos,\n       z.kg_specificity AS kg_spec,\n       z.top_up[0..4] AS top4_up\nORDER BY z.delta_vs_string DESC"
+  },
+  {
+    "name": "swap_scoreboard",
+    "title": "Causal KG swap scoreboard",
+    "about": "Directed 6x5 swap matrix pitting a real gene name against another pathway's STRING ego-subgraph.",
+    "params": {
+      "limit": 40
+    },
+    "cypher": "MATCH (s:Run {group: 'causal_swap'})\nRETURN s.target_gene AS name_gene,\n       s.kg_source_gene AS donor_kg,\n       s.pathway AS transition,\n       s.cos_name_truth AS cos_name,\n       s.name_direct_rank AS rank_name,\n       s.cos_truth AS cos_donor_kg,\n       s.direct_rank AS rank_donor_kg,\n       s.follows_graph AS follows_graph,\n       s.top1_match AS top1_phenocopy,\n       s.top_up[0..4] AS top4_up\nORDER BY s.follows_graph DESC, s.direct_rank ASC\nLIMIT $limit"
+  },
+  {
+    "name": "swap_gene_flip",
+    "title": "Causal swap gene-level verification",
+    "about": "For one causal swap, classifies its top predicted UP genes by whether they appear in the donor KG's vs the original name's Replogle ground truth.",
+    "params": {
+      "name_gene": "CDK1",
+      "kg_gene": "HSPA5"
+    },
+    "cypher": "MATCH (s:Run {group: 'causal_swap', target_gene: $name_gene, kg_source_gene: $kg_gene})-[p:PRED_UP]->(out:Gene)\nWHERE p.rank <= 15\nOPTIONAL MATCH (gt_kg:GroundTruth {target: $kg_gene})-[tk:TRUE_UP]->(out)\nOPTIONAL MATCH (gt_nm:GroundTruth {target: $name_gene})-[tn:TRUE_UP]->(out)\nRETURN p.rank AS pred_rank,\n       out.symbol AS predicted_up_gene,\n       tk.z AS donor_kg_true_z,\n       tk.rank AS donor_kg_true_rank,\n       tn.z AS name_true_z,\n       tn.rank AS name_true_rank,\n       CASE\n         WHEN tk IS NOT NULL AND tn IS NULL THEN 'donor_kg_only'\n         WHEN tn IS NOT NULL AND tk IS NULL THEN 'name_only'\n         WHEN tk IS NOT NULL AND tn IS NOT NULL THEN 'shared'\n         ELSE 'other'\n       END AS source_match\nORDER BY p.rank ASC"
+  },
+  {
+    "name": "density_curve",
+    "title": "Ego-graph density curve",
+    "about": "Tracks how zero-shot OR1A1 accuracy and specificity evolve as STRING neighbors grow from k=1 to k=20.",
+    "params": {
+      "gene": "HSPA5"
+    },
+    "cypher": "MATCH (r:Run)\nWHERE (r.group = 'density_curve' AND r.target_gene = $gene)\n   OR (r.group = 'or1a1_zero_shot' AND r.target_gene = $gene)\n   OR r.run_id = 'ctrl_empty__OR1A1'\nWITH r,\n     CASE\n       WHEN r.run_id = 'ctrl_empty__OR1A1' THEN 0\n       WHEN r.k_nbrs IS NOT NULL THEN r.k_nbrs\n       ELSE r.n_direct_nbrs\n     END AS k\nRETURN k,\n       r.n_edges AS edges,\n       r.cos_truth AS cos_truth,\n       r.direct_rank AS direct_rank,\n       r.cos_vs_real AS vs_real,\n       r.cos_vs_null AS vs_null,\n       r.kg_specificity AS kg_spec,\n       r.top1_match AS top1_match,\n       r.top_up[0..6] AS top6_up\nORDER BY k ASC"
+  },
+  {
+    "name": "hspa5_branch_switch",
+    "title": "HSPA5 PERK/CHOP to IRE1/ATF6 UPR phase-transition dissection",
+    "about": "Counts canonical PERK/CHOP ISR genes vs IRE1/ATF6 ER-lumenal UPR genes across every HSPA5 density step and surgical edge edit.",
+    "params": {},
+    "cypher": "MATCH (r:Run)\nWHERE (r.target_gene = 'HSPA5' AND r.group IN ['density_curve', 'hspa5_surgery', 'or1a1_zero_shot', 'real_full'])\n   OR r.run_id = 'ctrl_empty__OR1A1'\nOPTIONAL MATCH (r)-[pu:PRED_UP]->(g:Gene)\nWHERE pu.rank <= 20\nWITH r,\n     collect(CASE WHEN g.symbol IN ['DDIT3', 'DDIT4', 'TRIB3', 'ATF5'] THEN g.symbol END) AS isr_hits,\n     collect(CASE WHEN g.symbol IN ['PDIA4', 'SDF2L1', 'HSP90B1', 'CRELD2', 'PDIA6', 'HERPUD1', 'MANF'] THEN g.symbol END) AS upr_hits\nRETURN r.run_id AS run_id,\n       r.n_direct_nbrs AS k,\n       r.n_edges AS edges,\n       r.surgery_note AS note,\n       r.direct_rank AS rank_hspa5,\n       r.cos_vs_real AS vs_real,\n       size([x IN isr_hits WHERE x IS NOT NULL]) AS n_isr_chop,\n       size([x IN upr_hits WHERE x IS NOT NULL]) AS n_upr_lumen,\n       [x IN isr_hits WHERE x IS NOT NULL] AS isr_genes,\n       [x IN upr_hits WHERE x IS NOT NULL] AS upr_genes\nORDER BY r.group, r.n_direct_nbrs, r.run_id"
+  },
+  {
+    "name": "phase_transition_edge_diff",
+    "title": "Graph diff between two runs (added STRING neighbors and gained downstream genes)",
+    "about": "Compares any two Run nodes to list STRING neighbors added in run_b and top predicted UP genes that newly appeared.",
+    "params": {
+      "run_a": "density__HSPA5__k15",
+      "run_b": "or1a1__HSPA5"
+    },
+    "cypher": "MATCH (a:Run {run_id: $run_a}), (b:Run {run_id: $run_b})\nOPTIONAL MATCH (a)-[:INCLUDED_NBR]->(na:Gene)\nWITH a, b, collect(DISTINCT na.symbol) AS nbrs_a\nOPTIONAL MATCH (b)-[ib:INCLUDED_NBR]->(nb:Gene)\nWHERE NOT nb.symbol IN nbrs_a\nWITH a, b, collect(DISTINCT nb.symbol) AS added_nbrs\nOPTIONAL MATCH (a)-[pa:PRED_UP]->(ga:Gene) WHERE pa.rank <= 20\nWITH a, b, added_nbrs, collect(DISTINCT ga.symbol) AS up_a\nOPTIONAL MATCH (b)-[pb:PRED_UP]->(gb:Gene) WHERE pb.rank <= 20 AND NOT gb.symbol IN up_a\nWITH a, b, added_nbrs, up_a, collect(DISTINCT gb.symbol) AS gained_up\nOPTIONAL MATCH (b)-[pb2:PRED_UP]->(gb2:Gene) WHERE pb2.rank <= 20\nWITH a, b, added_nbrs, up_a, gained_up, collect(DISTINCT gb2.symbol) AS up_b\nRETURN a.run_id AS run_a,\n       b.run_id AS run_b,\n       a.direct_rank AS rank_a,\n       b.direct_rank AS rank_b,\n       added_nbrs,\n       gained_up,\n       [x IN up_a WHERE NOT x IN up_b] AS lost_up"
+  },
+  {
+    "name": "real_edge_ablation",
+    "title": "Progressive edge ablation on real gene names",
+    "about": "Shows how keeping the real gene name while removing STRING edges (full -> drop top 50% -> drop top 75% -> olfactory KG -> no KG) degrades accuracy.",
+    "params": {
+      "gene": "HSPA5"
+    },
+    "cypher": "MATCH (r:Run)\nWHERE r.target_gene = $gene\n  AND r.group IN ['real_full', 'real_edge_ablation', 'name_only']\nRETURN r.run_id AS run_id,\n       r.group AS group,\n       coalesce(r.surgery_note, r.mode) AS condition,\n       r.n_direct_nbrs AS k,\n       r.n_edges AS edges,\n       r.cos_truth AS cos_truth,\n       r.direct_rank AS direct_rank,\n       r.cos_vs_real AS vs_full,\n       r.kg_specificity AS kg_spec,\n       r.top_up[0..5] AS top5_up\nORDER BY r.direct_rank ASC"
+  },
+  {
+    "name": "null_prior_failures",
+    "title": "Null-prior failure audit (where OR1A1 collapses to K562 baseline)",
+    "about": "Honest limit check listing zero-shot runs whose predictions stay close to the empty OR1A1 K562 erythroid null prior.",
+    "params": {
+      "min_null_cos": 0.45
+    },
+    "cypher": "MATCH (z:Run {group: 'or1a1_zero_shot'})-[:TARGETED]->(g:Gene)\nWHERE z.cos_vs_null >= $min_null_cos\nOPTIONAL MATCH (r:Run {group: 'real_full'})-[:TARGETED]->(g)\nRETURN g.symbol AS gene,\n       z.pathway AS pathway,\n       g.n_rep_nbrs AS rep_nbrs,\n       z.cos_vs_null AS vs_null,\n       z.cos_vs_real AS vs_real,\n       z.direct_rank AS or1a1_rank,\n       r.direct_rank AS real_rank,\n       z.top_up[0..5] AS top5_up\nORDER BY z.cos_vs_null DESC"
+  },
+  {
+    "name": "unscreened_discoveries",
+    "title": "Unscreened human gene discoveries (absent from Replogle K562)",
+    "about": "Ranks unscreened human genes by KG specificity and top Replogle K562 phenocopy similarity, filtering out near-null fallbacks.",
+    "params": {
+      "min_specificity": 0.55,
+      "limit": 40
+    },
+    "cypher": "MATCH (u:Run {group: 'unscreened_real'})-[:TARGETED]->(g:Gene)\nWHERE u.kg_specificity >= $min_specificity\nOPTIONAL MATCH (u)-[ph:PHENOCOPIES {rank: 1}]->(gt:GroundTruth)\nRETURN g.symbol AS unscreened_gene,\n       u.pathway AS pathway,\n       g.k562_expr AS k562_expr,\n       g.n_rep_nbrs AS rep_nbrs,\n       u.kg_specificity AS kg_spec,\n       gt.target AS top1_phenocopy,\n       ph.cos AS phenocopy_cos,\n       gt.pathway AS phenocopy_pathway,\n       u.top_up[0..4] AS top4_up\nORDER BY ph.cos DESC, u.kg_specificity DESC\nLIMIT $limit"
+  },
+  {
+    "name": "unscreened_blind_agreement",
+    "title": "Graph-only vs real-name agreement on unscreened genes",
+    "about": "Checks whether CellGemma predicts the same Replogle phenocopy and downstream genes for unscreened genes when blinded to OR1A1.",
+    "params": {},
+    "cypher": "MATCH (u:Run {group: 'unscreened_real'})-[:TARGETED]->(g:Gene)<-[:TARGETED]-(b:Run {group: 'unscreened_blind'})\nOPTIONAL MATCH (u)-[pu:PRED_UP]->(out:Gene)<-[pb:PRED_UP]-(b)\nWHERE pu.rank <= 20 AND pb.rank <= 20\nWITH g, u, b, count(DISTINCT out) AS shared_top20_up\nRETURN g.symbol AS gene,\n       u.pathway AS pathway,\n       u.top1_match AS real_top1,\n       b.top1_match AS blind_top1,\n       u.kg_specificity AS real_spec,\n       b.kg_specificity AS blind_spec,\n       shared_top20_up,\n       u.top_up[0..4] AS real_up,\n       b.top_up[0..4] AS blind_up\nORDER BY shared_top20_up DESC"
+  },
+  {
+    "name": "trace_causal_bridge",
+    "title": "Trace STRING causal bridge to predicted Replogle phenocopy (QPP)",
+    "about": "Uses a Cypher 25 quantified path pattern over STRING EGO_NBR edges (1 to 3 hops) linking any gene to its top CellGemma-predicted Replogle phenocopy.",
+    "params": {
+      "gene": "ERN1",
+      "max_pheno_rank": 3
+    },
+    "cypher": "MATCH (r:Run)-[:TARGETED]->(src:Gene {symbol: $gene})\nWHERE r.group IN ['unscreened_real', 'or1a1_zero_shot']\nMATCH (r)-[ph:PHENOCOPIES]->(gt:GroundTruth)-[:OF_GENE]->(dst:Gene)\nWHERE ph.rank <= $max_pheno_rank AND src <> dst\nMATCH p = (src) (()-[:EGO_NBR]->()){1,3} (dst)\nWITH r.group AS run_group, ph.rank AS pheno_rank, ph.cos AS pheno_cos, dst.symbol AS phenocopy,\n     [n IN nodes(p) | n.symbol] AS bridge, length(p) AS hops\nRETURN run_group, pheno_rank, pheno_cos, phenocopy, hops, bridge\nORDER BY pheno_rank ASC, hops ASC\nLIMIT 15"
+  },
+  {
+    "name": "shared_downstream_targets",
+    "title": "Shared downstream transcriptional effectors across runs",
+    "about": "Finds genes most frequently predicted upregulated across high-specificity zero-shot runs and checks how often Replogle K562 ground truth agrees.",
+    "params": {
+      "group": "or1a1_zero_shot",
+      "min_specificity": 0.55,
+      "limit": 25
+    },
+    "cypher": "MATCH (r:Run {group: $group})-[p:PRED_UP]->(out:Gene)\nWHERE r.kg_specificity >= $min_specificity AND p.rank <= 20\nOPTIONAL MATCH (r)-[:TARGETED]->(tg:Gene)<-[:OF_GENE]-(gt:GroundTruth)-[:TRUE_UP]->(out)\nWITH out.symbol AS downstream_gene,\n     count(DISTINCT r) AS n_runs_pred_up,\n     count(DISTINCT gt) AS n_true_up_confirmed,\n     collect(DISTINCT r.pathway)[0..5] AS pathways\nRETURN downstream_gene, n_runs_pred_up, n_true_up_confirmed, pathways\nORDER BY n_runs_pred_up DESC, n_true_up_confirmed DESC\nLIMIT $limit"
+  },
+  {
+    "name": "gene_profile",
+    "title": "Full 360-degree profile of one gene",
+    "about": "Returns a gene's K562 expression, Replogle ground truth, top STRING neighbors, and every CellGemma experiment touching it.",
+    "params": {
+      "symbol": "HSPA5"
+    },
+    "cypher": "MATCH (g:Gene {symbol: $symbol})\nOPTIONAL MATCH (gt:GroundTruth)-[:OF_GENE]->(g)\nOPTIONAL MATCH (g)-[e:EGO_NBR]->(nb:Gene)\nWHERE e.rank <= 10\nWITH g, gt, collect(nb.symbol) AS top10_string\nOPTIONAL MATCH (r:Run)\nWHERE r.target_gene = $symbol OR r.kg_source_gene = $symbol\nRETURN g.symbol AS symbol,\n       g.pathway AS pathway,\n       g.k562_expr AS k562_expr,\n       g.in_replogle_targets AS in_replogle,\n       gt.ad_count AS replogle_ad,\n       gt.top_up[0..5] AS true_up,\n       top10_string,\n       r.run_id AS run_id,\n       r.group AS run_group,\n       r.cos_truth AS cos_truth,\n       r.direct_rank AS direct_rank,\n       r.kg_specificity AS kg_spec\nORDER BY r.group, r.run_id"
+  }
+]

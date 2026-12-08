@@ -1,0 +1,26 @@
+[project]
+name = "cellgraft"
+version = "0.1.0"
+description = "Causal knowledge-graph surgery on Google DeepMind CellGemma, stored with Replogle K562 ground truth in one embedded Relate graph"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["relate-db==1.5.0"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2,<3"]
+build = ["anndata>=0.10", "numpy>=1.26"]
+notebook = ["pandas>=2", "matplotlib>=3.8", "jupyterlab>=4"]
+
+[project.scripts]
+cellgraft = "cellgraft.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cellgraft"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"queries" = "cellgraft/queries"

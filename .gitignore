@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.tmp/
+*.egg-info/
+dist/
+build/
+.ipynb_checkpoints/
+data/cellgraft.relate/.relate.writer
+data/cellgraft.relate/wal/.relate.writer

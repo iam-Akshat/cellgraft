@@ -1,0 +1,146 @@
+{
+  "format_version": 5,
+  "next_node_id": 22802,
+  "next_rel_id": 433373,
+  "checkpoint_lsn": 71,
+  "commit_ts": 71,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-fc02358b31614e2ab34f60675a2b3f0c.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 22802,
+      "bytes": 755342
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-524288-300cb7436cf340cc3531adc5359b8df4.parquet",
+      "id_lo": 0,
+      "id_hi": 524288,
+      "rows": 433373,
+      "bytes": 5520179
+    }
+  ],
+  "bytes_per_node": 33.12612928690466,
+  "bytes_per_rel": 12.737708625133545,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "gene_symbol",
+      "label": "Gene",
+      "property": "symbol"
+    },
+    {
+      "name": "gt_target",
+      "label": "GroundTruth",
+      "property": "target"
+    },
+    {
+      "name": "pathway_name",
+      "label": "Pathway",
+      "property": "name"
+    },
+    {
+      "name": "run_group",
+      "label": "Run",
+      "property": "group"
+    },
+    {
+      "name": "run_id",
+      "label": "Run",
+      "property": "run_id"
+    }
+  ],
+  "constraints": [],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "gene_symbol": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Gene"
+        ],
+        "properties": [
+          "symbol"
+        ],
+        "with_properties": []
+      },
+      "gt_target": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "GroundTruth"
+        ],
+        "properties": [
+          "target"
+        ],
+        "with_properties": []
+      },
+      "pathway_name": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Pathway"
+        ],
+        "properties": [
+          "name"
+        ],
+        "with_properties": []
+      },
+      "run_group": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Run"
+        ],
+        "properties": [
+          "group"
+        ],
+        "with_properties": []
+      },
+      "run_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Run"
+        ],
+        "properties": [
+          "run_id"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "gene_symbol": {},
+      "gt_target": {},
+      "pathway_name": {},
+      "run_group": {},
+      "run_id": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}
