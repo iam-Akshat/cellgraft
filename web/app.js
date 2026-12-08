@@ -1507,7 +1507,7 @@ function initLiveSimulator() {
     const drStr = res.direct_rank != null ? `#${res.direct_rank.toLocaleString()} / 2,058` : "Unscreened";
     const h1Str = res.hop1_rank != null && res.hop1_rank < 9999 ? `#${res.hop1_rank.toLocaleString()}` : "—";
     const cosStr = res.cos_truth != null ? `${res.cos_truth >= 0 ? "+" : ""}${res.cos_truth.toFixed(3)}` : "—";
-    const latStr = res.latency_ms != null ? `${(res.latency_ms / 1000).toFixed(1)}s · ${res.gpu || "L4"}` : "—";
+    const latStr = res.latency_ms != null ? `${(res.latency_ms / 1000).toFixed(1)}s · ${res.gpu || "A100"}` : "—";
     document.getElementById("live-result-kpis").innerHTML = [
       { v: drStr, k: `Direct Rank (${res.target_gene})` },
       { v: h1Str, k: "≤1-Hop Rank" },
@@ -1669,16 +1669,16 @@ function initLiveSimulator() {
     errBox.textContent = "";
     statusBar.classList.remove("hidden");
     const t0 = Date.now();
-    statusText.textContent = "Submitting job to Modal L4 GPU…";
+    statusText.textContent = "Submitting job to Modal A100 GPU…";
     statusElapsed.textContent = "0s";
 
     const timer = setInterval(() => {
       const sec = Math.floor((Date.now() - t0) / 1000);
       statusElapsed.textContent = `${sec}s`;
       if (sec >= 12) {
-        statusText.textContent = "Warming L4 GPU / Running CellGemma…";
+        statusText.textContent = "Restoring A100 GPU snapshot / Running CellGemma…";
       } else if (sec >= 3) {
-        statusText.textContent = "Running CellGemma on Modal L4 GPU…";
+        statusText.textContent = "Running CellGemma on Modal A100 GPU…";
       }
     }, 500);
 

@@ -79,7 +79,7 @@
         <div class="live-cta-strip">
           <div>
             <strong>Want to test a real PPI-inhibitor drug or edgetic mutation?</strong>
-            <span>Search any of 19,881 human genes, click edges to snip them, and run CellGemma live on a serverless L4 GPU with instant Relate WASM write-back.</span>
+            <span>Search any of 19,881 human genes, click edges to snip them, and run CellGemma live on a serverless A100 GPU with instant Relate WASM write-back.</span>
           </div>
           <button class="btn-live-cta" data-open-live="hspa5_snip3">Try it live: Snip any gene's edges &rarr;</button>
         </div>
@@ -370,7 +370,7 @@
       <section class="chapter live-hero-card">
         <div class="chapter-head">
           <div>
-            <div class="chapter-num">Live Edgetic / PPI-Drug Simulator · Serverless Modal L4 GPU × Relate 1.5.0 WASM</div>
+            <div class="chapter-num">Live Edgetic / PPI-Drug Simulator · Serverless Modal A100 GPU × Relate 1.5.0 WASM</div>
             <h3>Snip any protein-protein edge across 19,881 human genes and watch the virtual cell respond live</h3>
           </div>
           <div class="head-actions">
@@ -380,7 +380,7 @@
         </div>
         <div class="story-voice" style="margin-bottom:14px;">
           Browsing all <strong>19,881 human genes</strong> and editing STRING ego-graphs runs on a lightweight CPU API (<strong>$0 GPU cost</strong>).
-          Clicking <strong>Simulate Edited Graph</strong> runs <code>google/cellgemma-e4b</code> live on an on-demand NVIDIA L4 GPU,
+          Clicking <strong>Simulate Edited Graph</strong> runs <code>google/cellgemma-e4b</code> live on an on-demand NVIDIA A100 GPU,
           scores against all <strong>2,058 Replogle K562 CRISPR screens</strong>, and writes the live <code>(:Run {group:'live_surgery'})</code>
           straight into your browser's <strong>Relate 1.5.0 WebAssembly</strong> graph for instant Cypher 25 QPP bridge tracing and session diffing.
         </div>
@@ -516,7 +516,7 @@
                 <strong>Before vs After Side-by-Side Diff</strong>!
               </p>
               <p style="font-size:12px;color:var(--ink-muted);margin-bottom:0;">
-                Cold GPU boots take ~45–90s while loading <code>google/cellgemma-e4b</code> onto an L4 GPU; subsequent warm runs complete in ~25–50s.
+                Cold GPU snapshot boots restore VRAM directly on an A100 GPU; warm simulations complete in ~28–30s.
               </p>
             </div>
 

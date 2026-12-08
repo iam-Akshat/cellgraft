@@ -241,19 +241,21 @@ def alarm_counts(up: list[str]) -> dict[str, int]:
 
 
 # =============================================================================
-# L4 GPU engine
+# A100 GPU engine (with GPU memory snapshots for fast cold boots, $0 idle)
 # =============================================================================
 @app.cls(
     image=gpu_image,
-    gpu="L4",
+    gpu="A100",
     scaledown_window=180,
     min_containers=0,
+    enable_memory_snapshot=True,
+    experimental_options={"enable_gpu_snapshot": True},
     secrets=[modal.Secret.from_name("huggingface-secret")],
     volumes={"/cache": hf_vol, "/assets": assets_vol},
     timeout=600,
 )
 class CellGemmaEngine:
-    @modal.enter()
+    @modal.enter(snap=True)
     def load(self) -> None:
         os.environ["HF_HOME"] = "/cache/hf"
         import torch
@@ -262,28 +264,39 @@ class CellGemmaEngine:
 
         t0 = time.time()
 
-        # Weight cache persists on the HF volume; commit only when we actually
-        # downloaded something new so cold boots after that are volume-local.
-        fresh = not os.path.isdir("/cache/hf/hub/models--google--cellgemma-e4b")
-        local_path = snapshot_download(
-            MODEL_ID,
-            allow_patterns=["*.json", "model*.safetensors", "tokenizer*", "decoders/k562/*"],
-        )
-        if fresh:
+        # Weight cache persists on the HF volume; use local_files_only=True when
+        # cached so cold boots / snapshots skip all HF Hub HTTP round-trips.
+        fresh = False
+        try:
+            local_path = snapshot_download(
+                MODEL_ID,
+                allow_patterns=["*.json", "model*.safetensors", "tokenizer*", "decoders/k562/*"],
+                local_files_only=True,
+            )
+        except Exception:
+            fresh = True
+            local_path = snapshot_download(
+                MODEL_ID,
+                allow_patterns=["*.json", "model*.safetensors", "tokenizer*", "decoders/k562/*"],
+            )
             hf_vol.commit()
 
-        self.tokenizer = AutoTokenizer.from_pretrained(local_path)
+        self.tokenizer = AutoTokenizer.from_pretrained(local_path, local_files_only=True)
         self.tokenizer.padding_side = "left"
         if self.tokenizer.pad_token_id is None:
             self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
         self.model = AutoModelForCausalLM.from_pretrained(
-            local_path, device_map="auto", dtype=torch.bfloat16
+            local_path,
+            local_files_only=True,
+            dtype=torch.bfloat16,
+            low_cpu_mem_usage=True,
+            device_map={"": 0},
         ).eval()
         self.eot_id = self.tokenizer.convert_tokens_to_ids("<turn|>")
         vram_gb = torch.cuda.memory_allocated() / 1e9
         print(
-            f"[cellgraft-live] loaded {MODEL_ID} in {time.time() - t0:.1f}s "
-            f"(VRAM {vram_gb:.2f} GB, transformers cache {'fresh download' if fresh else 'volume hit'})",
+            f"[cellgraft-live] loaded {MODEL_ID} on A100 in {time.time() - t0:.1f}s "
+            f"(VRAM {vram_gb:.2f} GB, cache {'fresh download' if fresh else 'local volume hit'})",
             flush=True,
         )
 
@@ -373,7 +386,7 @@ class CellGemmaEngine:
             [prompt], return_tensors="pt", padding=True, add_special_tokens=False
         ).to(self.model.device)
         in_len = int(inp["input_ids"].shape[1])
-        with torch.no_grad():
+        with torch.inference_mode():
             outs = self.model.generate(
                 **inp,
                 max_new_tokens=max_new,
@@ -419,7 +432,7 @@ class CellGemmaEngine:
             "top_phenocopies": top_pheno,
             "alarm_counts": alarm_counts(up),
             "latency_ms": int((time.time() - t0) * 1000),
-            "gpu": "L4",
+            "gpu": "A100",
         }
         print(
             f"[cellgraft-live] {result['run_id']} {tg}->{disp} cell={cell_idx} edges={n_edges} "

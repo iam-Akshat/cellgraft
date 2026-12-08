@@ -27,11 +27,11 @@ python3 -m http.server -d web 8000                       # Relate 1.5.0 WebAssem
 
 ## Live Edgetic / PPI-Drug Simulator
 
-The **`Live Simulator`** tab in `web/` turns CellGraft into an interactive edgetic / protein-protein-interaction (PPI) drug simulator across all **19,881 human STRING ego-genes**—pre-wired to a serverless split CPU+GPU Modal backend (`backend/modal_app.py`) with **$0 idle cost** (`min_containers=0`, `scaledown_window=180` on the L4 GPU class):
+The **`Live Simulator`** tab in `web/` turns CellGraft into an interactive edgetic / protein-protein-interaction (PPI) drug simulator across all **19,881 human STRING ego-genes**—pre-wired to a serverless split CPU+GPU Modal backend (`backend/modal_app.py`) with **$0 idle cost** (`min_containers=0`, `scaledown_window=180`, GPU memory snapshots enabled on the A100 class):
 
 - **Split CPU + GPU architecture (`modal.App("cellgraft-live")`):**
   - **CPU web API (`0.5 vCPU`, `$0` GPU while browsing):** `GET /health`, `GET /genes?q=&limit=20` (instant search across 19,881 genes), `GET /gene/{symbol}` (20 STRING partners + induced inter-partner edges), `POST /simulate/start` + `GET /simulate/{call_id}` (async submit-then-poll so cold starts never hit HTTP timeouts), and `POST /simulate` (sync wrapper once warm).
-  - **On-demand L4 GPU engine (`CellGemmaEngine`):** caches `google/cellgemma-e4b` weights on Modal volume `cellgraft-hf-cache` (`/cache/hf`), builds the exact induced ego-subgraph prompt from `pipeline/run_phase1.py`, runs greedy decoding (`max_new_tokens=384`, ~29 s warm on L4), and scores against all **2,058 Replogle K562** wet-lab targets (`direct_rank`, `hop1_rank`, `cos_truth`, `cos_vs_null`, `kg_specificity`, and canonical ISR/UPR alarm counts).
+  - **On-demand A100 GPU engine (`CellGemmaEngine`):** caches `google/cellgemma-e4b` weights on Modal volume `cellgraft-hf-cache` (`/cache/hf`, offline-first `local_files_only=True` + Modal GPU memory snapshots), builds the exact induced ego-subgraph prompt from `pipeline/run_phase1.py`, runs greedy decoding (`max_new_tokens=384`, ~28.5 s warm on A100), and scores against all **2,058 Replogle K562** wet-lab targets (`direct_rank`, `hop1_rank`, `cos_truth`, `cos_vs_null`, `kg_specificity`, and canonical ISR/UPR alarm counts).
 - **Interactive Browser Workbench + Live Relate WASM Write-Back:**
   - **5 one-click edgetic presets:** `HSPA5` (snip 3 UPR sensors `EIF2AK3/ATF6/ERN1`), `MDM2` (disrupt `MDM2–TP53`), `MYC` (disrupt `MYC–MAX`), `PSMB8` (unscreened immunoproteasome), and `CDK1 ← Graft HSPA5 Web`.
   - Click any spoke edge or partner node to snip/restore it (updating surviving inter-partner clique chords live) or rewire a custom partner edge.
@@ -50,7 +50,7 @@ curl -s "$URL/health"
 curl -s "$URL/gene/HSPA5"
 curl -s -X POST "$URL/simulate/start" -H 'content-type: application/json' \
   -d '{"target_gene":"HSPA5","display_name":"OR1A1","cell_idx":0,"included_neighbors":["HSP90B1","PDIA3","HYOU1","CANX","DNAJC10","SIL1","DNAJB11","P4HB","MANF","CALR","PDIA6","SIGMAR1","PDIA4","DNAJC1","DNAJB9","HSPA8","DERL1"]}'
-# -> {"call_id":"fc-..."} then poll GET $URL/simulate/<call_id> (warm run: direct_rank=#3/2,058, cos=+0.7614, kg_specificity=0.9896, upr=7/7, ~29s on L4)
+# -> {"call_id":"fc-..."} then poll GET $URL/simulate/<call_id> (warm run: direct_rank=#3/2,058, cos=+0.7512, kg_specificity=1.0, upr=7/7, ~28.5s on A100)
 ```
 
 ## How we use Relate, and why
