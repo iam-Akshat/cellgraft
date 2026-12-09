@@ -1,0 +1,15 @@
+name = "cellgraft-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://iam-akshat.github.io,http://localhost:8000,http://127.0.0.1:8000,http://localhost:8765,http://127.0.0.1:8765"
+SIM_IP_WINDOW_LIMIT = "6"
+SIM_IP_DAILY_LIMIT = "20"
+SIM_GLOBAL_DAILY_LIMIT = "120"
+READ_IP_MINUTE_LIMIT = "90"
+
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "44222461da404f99b3cbfa7e6ff0327d"

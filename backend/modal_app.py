@@ -24,8 +24,10 @@ Smoke:   curl $URL/health && curl $URL/gene/HSPA5
 from __future__ import annotations
 
 import bisect
+import hmac
 import json
 import os
+import re
 import time
 import uuid
 
@@ -248,6 +250,7 @@ def alarm_counts(up: list[str]) -> dict[str, int]:
     gpu="A100",
     scaledown_window=180,
     min_containers=0,
+    max_containers=1,
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     secrets=[modal.Secret.from_name("huggingface-secret")],
@@ -471,22 +474,79 @@ def load_gene_index() -> tuple[list[str], dict[str, list[str]], dict[str, list[d
     return syms, partners, inter, target_set, k562_expr
 
 
-@app.function(image=cpu_image, cpu=0.5, memory=2048, volumes={"/assets": assets_vol})
+@app.function(
+    image=cpu_image,
+    cpu=0.5,
+    memory=2048,
+    max_containers=2,
+    secrets=[modal.Secret.from_name("cellgraft-proxy-secret")],
+    volumes={"/assets": assets_vol},
+)
 @modal.asgi_app()
 def web():
     from fastapi import FastAPI, HTTPException
-    from fastapi.middleware.cors import CORSMiddleware
 
     syms, partners, inter, target_set, k562_expr = load_gene_index()
     sym_set = set(syms)
+    call_id_re = re.compile(r"^fc-[A-Za-z0-9_-]{8,96}$")
+    gene_name_re = re.compile(r"^[A-Z0-9._-]{1,32}$")
 
-    api = FastAPI(title="CellGraft Live Edgetic / PPI-Drug Simulator")
-    api.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+    class ProxySecretMiddleware:
+        def __init__(self, asgi_app):
+            self.asgi_app = asgi_app
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] == "http":
+                expected = os.environ.get("CELLGRAFT_PROXY_SECRET", "").strip()
+                hdrs = {k.lower(): v for k, v in scope.get("headers", [])}
+                if expected:
+                    provided = hdrs.get(b"x-cellgraft-proxy-secret", b"").decode("latin-1")
+                    if not hmac.compare_digest(provided, expected):
+                        body = b'{"detail":"Forbidden: direct origin access is disabled; use the CellGraft API gateway"}'
+                        await send({
+                            "type": "http.response.start",
+                            "status": 403,
+                            "headers": [
+                                (b"content-type", b"application/json"),
+                                (b"content-length", str(len(body)).encode()),
+                            ],
+                        })
+                        await send({"type": "http.response.body", "body": body})
+                        return
+                cl_raw = hdrs.get(b"content-length")
+                if cl_raw:
+                    try:
+                        if int(cl_raw) > 16384:
+                            body = b'{"detail":"Payload too large (max 16 KB)"}'
+                            await send({
+                                "type": "http.response.start",
+                                "status": 413,
+                                "headers": [
+                                    (b"content-type", b"application/json"),
+                                    (b"content-length", str(len(body)).encode()),
+                                ],
+                            })
+                            await send({"type": "http.response.body", "body": body})
+                            return
+                    except ValueError:
+                        body = b'{"detail":"Invalid Content-Length"}'
+                        await send({
+                            "type": "http.response.start",
+                            "status": 400,
+                            "headers": [
+                                (b"content-type", b"application/json"),
+                                (b"content-length", str(len(body)).encode()),
+                            ],
+                        })
+                        await send({"type": "http.response.body", "body": body})
+                        return
+            await self.asgi_app(scope, receive, send)
+
+    api = FastAPI(
+        title="CellGraft Live Edgetic / PPI-Drug Simulator",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     @api.get("/health")
@@ -547,6 +607,8 @@ def web():
             shown = tg if tg else "(missing)"
             raise HTTPException(422, f"target_gene '{shown}' is not in the {len(syms)}-gene STRING ego set")
         disp = str(p.get("display_name") or tg).strip().upper() or tg
+        if not gene_name_re.fullmatch(disp):
+            raise HTTPException(422, "display_name must be 1..32 characters of A-Z, 0-9, '.', '_', '-'")
         inc_raw = p.get("included_neighbors")
         if not isinstance(inc_raw, list):
             raise HTTPException(422, "included_neighbors must be a list of STRING partner symbols (use [] for an empty web)")
@@ -565,6 +627,8 @@ def web():
         extra_raw = p.get("extra_edges") or []
         if not isinstance(extra_raw, list):
             raise HTTPException(422, "extra_edges must be a list of [geneA, geneB] pairs")
+        if len(extra_raw) > 10:
+            raise HTTPException(422, "extra_edges may contain at most 10 pairs")
         extra: list[list[str]] = []
         for pair in extra_raw:
             if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
@@ -588,8 +652,8 @@ def web():
             max_new = int(p.get("max_new_tokens", DEFAULT_MAX_NEW_TOKENS))
         except (TypeError, ValueError):
             raise HTTPException(422, "max_new_tokens must be an integer")
-        if not 1 <= max_new <= 2048:
-            raise HTTPException(422, "max_new_tokens must be within 1..2048")
+        if not 1 <= max_new <= DEFAULT_MAX_NEW_TOKENS:
+            raise HTTPException(422, f"max_new_tokens must be within 1..{DEFAULT_MAX_NEW_TOKENS}")
         return {
             "target_gene": tg,
             "display_name": disp,
@@ -607,6 +671,8 @@ def web():
 
     @api.get("/simulate/{call_id}")
     def simulate_poll(call_id: str) -> dict:
+        if not call_id_re.fullmatch(call_id):
+            raise HTTPException(422, "Invalid call_id format")
         try:
             call = modal.FunctionCall.from_id(call_id)
             result = call.get(timeout=0)
@@ -621,4 +687,4 @@ def web():
         body = validate_payload(payload)
         return CellGemmaEngine().simulate.remote(body)
 
-    return api
+    return ProxySecretMiddleware(api)

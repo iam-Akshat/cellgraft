@@ -36,5 +36,6 @@ uv run python tests/test_smoke.py data/cellgraft.relate
 The core CLI, MCP server, and `web/` Interactive Story + Cypher 25 Console run locally without Modal or any API key. To host your own serverless **Live Simulator** GPU backend (`google/cellgemma-e4b` on Modal A100, `min_containers=0`):
 
 1. Prepare reference assets locally (`uv run --extra build python scripts/prepare_modal_assets.py`) and upload `.tmp/modal_assets/` (`controls_sample.json`, `kg_sentences.json`, `replogle_k562_ref.npz`) to a Modal volume named `cellgraft-assets`.
-2. Create a Modal volume `cellgraft-hf-cache` and a Modal secret `huggingface-secret` containing your `HF_TOKEN` (never commit keys to git).
-3. Run `modal deploy backend/modal_app.py` and paste the printed endpoint URL into **Endpoint Settings** in the `Live Simulator` tab.
+2. Create a Modal volume `cellgraft-hf-cache`, a Modal secret `huggingface-secret` containing `HF_TOKEN`, and a shared proxy secret `cellgraft-proxy-secret` (`CELLGRAFT_PROXY_SECRET=<random-hex>`; never commit keys to git).
+3. Run `modal deploy backend/modal_app.py`, then deploy the Cloudflare Worker gateway in `cf-worker/` (see `cf-worker/README.md`) with matching `PROXY_SECRET` and `MODAL_ORIGIN` secrets so direct Modal calls are blocked (`403`) and GPU runs are rate-limited.
+4. Paste your Worker endpoint URL into **Endpoint Settings** in the `Live Simulator` tab.

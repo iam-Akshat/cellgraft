@@ -9,7 +9,8 @@ let queriesByName = {};
 let exploreInitialized = false;
 let liveInitialized = false;
 
-const DEFAULT_MODAL_URL = "https://iam-akshat--cellgraft-live-web.us-east.modal.run";
+const DEFAULT_MODAL_URL = "https://cellgraft-api.me-5f0.workers.dev";
+const LEGACY_MODAL_ORIGIN = "https://iam-akshat--cellgraft-live-web.us-east.modal.run";
 const MODAL_URL_STORAGE_KEY = "cellgraft_modal_url";
 
 const LIVE_BRIDGE_CYPHER =
@@ -1160,7 +1161,14 @@ const LIVE_PRESETS = {
 function getModalUrl() {
   try {
     const saved = localStorage.getItem(MODAL_URL_STORAGE_KEY);
-    if (saved && saved.trim()) return saved.trim().replace(/\/+$/, "");
+    if (saved && saved.trim()) {
+      const clean = saved.trim().replace(/\/+$/, "");
+      if (clean === LEGACY_MODAL_ORIGIN) {
+        localStorage.setItem(MODAL_URL_STORAGE_KEY, DEFAULT_MODAL_URL);
+        return DEFAULT_MODAL_URL;
+      }
+      return clean;
+    }
   } catch { /* ignore storage errors */ }
   return DEFAULT_MODAL_URL;
 }
@@ -1690,7 +1698,12 @@ function initLiveSimulator() {
       });
       if (!startResp.ok) {
         const txt = await startResp.text();
-        throw new Error(`POST /simulate/start failed (${startResp.status}): ${txt}`);
+        let detail = txt;
+        try {
+          const j = JSON.parse(txt);
+          if (j && (j.error || j.detail)) detail = j.error || j.detail;
+        } catch { /* keep raw text */ }
+        throw new Error(`${detail} (HTTP ${startResp.status})`);
       }
       const { call_id } = await startResp.json();
       if (!call_id) throw new Error("Backend did not return call_id");
