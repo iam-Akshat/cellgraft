@@ -73,12 +73,21 @@ Three distinct biological graphs collide on the same 20,413 `:Gene` nodes: (1) t
 - **Densely screened complexes:** When 17–19 of a gene's 20 STRING neighbors are already in Replogle K562, simple 1-hop neighbor averaging matches CellGemma. CellGemma's verified edge is in **sparse neighborhoods (`≤4` Replogle neighbors, `n = 17`)**: **`+0.701` vs `+0.525`** (**12 / 17 wins**, Wilcoxon `p = 0.0153`).
 - **Null-prior fallback:** **16 / 59** blinded runs stay near the empty-`OR1A1` K562 erythroid baseline (`cos_vs_null ≥ 0.45`, e.g., `GAB2`, `VPS29`, `DLD`, `EIF5A`). Every `:Run` stores `cos_vs_null` and `kg_specificity` so weak subgraphs are flagged explicitly (`cellgraft ask null_prior_failures`).
 - **Unscreened gene blinding (`n = 8`):** 4 / 8 (`ERN1`, `LMO2`, `PSMB8`, `CDK4`) agree strongly (`10–11 / 20` shared top UP genes) when blinded to `OR1A1`, while 4 / 8 diverge—showing gene-name priors still influence unscreened targets.
-- **Scope:** K562 control cell 0, greedy decoding, Stage 1 ranked `+GENE/-GENE` tokens (Stage 2 `ExpressionDecoder` raw deltas degraded retrieval rank in Phase 0). Full tables: [docs/results.md](docs/results.md).
+- **Scope & robustness:** Phase 1 runs K562 control cell 0 with greedy decoding and Stage 1 ranked `+GENE/-GENE` tokens (Stage 2 `ExpressionDecoder` raw deltas degraded retrieval rank in Phase 0). Multi-cell (`cells 0–4`, `n = 5`) and multi-placeholder (`OR1A1`, `OR2M7`, `OR51E2`) invariance checks confirm the core effects replicate across cells and silent placeholders — see [docs/results.md](docs/results.md) and [docs/robustness.md](docs/robustness.md).
 
 ## Repo map
 
-`data/cellgraft.relate` embedded Relate store (6.0 MB) · `backend/modal_app.py` serverless split CPU+GPU Modal app · `queries/` 16 named Cypher 25 questions · `cellgraft/` Python API, CLI, MCP server · `pipeline/` manifest generator and resumable Colab GPU runner · `scripts/` `build_store.py`, `export_web.py`, `compare_flat.py`, `prepare_modal_assets.py` · `web/` Relate 1.5.0 WebAssembly interactive story + Live Simulator + `web/test/wasm_check.mjs` · `notebooks/` `01_explore.ipynb` (no GPU), `02_regenerate_on_colab.ipynb` (GPU) · `docs/` [schema](docs/schema.md), [results](docs/results.md), [Relate details](docs/relate.md), [reproduction](docs/reproduce.md), [credits](docs/credits.md).
+`data/cellgraft.relate` embedded Relate store (6.0 MB) · `backend/modal_app.py` serverless split CPU+GPU Modal app · `queries/` 16 named Cypher 25 questions · `cellgraft/` Python API, CLI, MCP server · `pipeline/` manifest generator and resumable Colab GPU runner · `scripts/` `build_store.py`, `export_web.py`, `compare_flat.py`, `eval_robustness.py`, `prepare_modal_assets.py`, `demo_tts_elevenlabs.py` · `web/` Relate 1.5.0 WebAssembly interactive story + Live Simulator + `web/test/wasm_check.mjs` · `notebooks/` `01_explore.ipynb` (no GPU), `02_regenerate_on_colab.ipynb` (GPU) · `docs/` [schema](docs/schema.md), [results](docs/results.md), [robustness](docs/robustness.md), [Relate details](docs/relate.md), [reproduction](docs/reproduce.md), [credits](docs/credits.md).
 
-## Licences
+## Optional external services & keys
 
-Code, queries, and docs: **MIT** (`LICENSE`). CellGemma (`google/cellgemma-e4b`): **Apache 2.0**. Replogle 2022 K562 essential pseudobulk & STRING ego-subgraphs: **CC BY 4.0**. Relate (`relate-db` 1.5.0): **Apache 2.0**. Details: [docs/credits.md](docs/credits.md).
+All core CellGraft flows (`uv run cellgraft ...`, local `web/` Interactive Story & Cypher 25 Console, MCP server, and tests) run **100% locally with no GPU, paid service, API key, or account**. Optional extras:
+
+- **Live Simulator GPU backend (`backend/modal_app.py`):** Runs `google/cellgemma-e4b` on **Modal** (requires a Modal secret named `huggingface-secret` containing `HF_TOKEN` to download weights into volume `cellgraft-hf-cache`; see [docs/reproduce.md](docs/reproduce.md)).
+- **Demo voiceover regeneration (`scripts/demo_tts_elevenlabs.py`):** Optional `tts` extra using ElevenLabs (`ELEVENLABS_API_KEY` in gitignored `.env`).
+
+## Licences & Disclaimer
+
+Code, queries, and docs: **MIT** (`LICENSE`). CellGemma (`google/cellgemma-e4b`): **Apache 2.0**. Replogle 2022 K562 essential pseudobulk & STRING ego-subgraphs: **CC BY 4.0**. Relate (`relate-db` 1.5.0 & vendored `@relate/relate-wasm` 1.5.0): **Apache 2.0**. Details & AI disclosures: [docs/credits.md](docs/credits.md).
+
+*CellGraft is an independent open-source project created for the Neo4j Relate Hackathon and is not affiliated with or endorsed by Neo4j.*

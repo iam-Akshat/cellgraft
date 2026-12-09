@@ -30,3 +30,11 @@ uv run python tests/test_smoke.py data/cellgraft.relate
 1. Open `notebooks/02_regenerate_on_colab.ipynb` on a Colab L4 (or A100/H100) runtime, or run `pipeline/run_phase1.py` with `pipeline/manifest_phase1.json`.
 2. `pipeline/run_phase1.py` downloads `google/cellgemma-e4b` (Apache 2.0, ~15.5 GB BF16 weights) from Hugging Face and writes every completed batch incrementally to `phase1_results.jsonl`, automatically skipping completed `run_id`s on resume.
 3. Pass the resulting `phase1_results.json` to `scripts/build_store.py` as above.
+
+## 4. Optional: Deploying Your Own Live Modal Backend (`backend/modal_app.py`)
+
+The core CLI, MCP server, and `web/` Interactive Story + Cypher 25 Console run locally without Modal or any API key. To host your own serverless **Live Simulator** GPU backend (`google/cellgemma-e4b` on Modal A100, `min_containers=0`):
+
+1. Prepare reference assets locally (`uv run --extra build python scripts/prepare_modal_assets.py`) and upload `.tmp/modal_assets/` (`controls_sample.json`, `kg_sentences.json`, `replogle_k562_ref.npz`) to a Modal volume named `cellgraft-assets`.
+2. Create a Modal volume `cellgraft-hf-cache` and a Modal secret `huggingface-secret` containing your `HF_TOKEN` (never commit keys to git).
+3. Run `modal deploy backend/modal_app.py` and paste the printed endpoint URL into **Endpoint Settings** in the `Live Simulator` tab.

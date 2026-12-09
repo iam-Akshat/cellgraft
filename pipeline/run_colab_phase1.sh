@@ -2,7 +2,8 @@
 # Resumable, timeout-hardened Colab GPU driver for CellGraft Phase 1 (292 prompts).
 set -u
 
-ROOT="/Users/akshat/Developer/cellgraft"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+COLAB_PY="${COLAB_PY:-$HOME/.local/share/uv/tools/google-colab-cli/bin/python}"
 SESS="cg-phase1"
 LOG="$ROOT/.tmp/phase1_driver.log"
 LOCAL_JSONL="$ROOT/.tmp/phase1_results.jsonl"
@@ -44,7 +45,7 @@ except subprocess.TimeoutExpired:
 cleanup() {
   echo "[driver] Cleaning up Colab session $SESS..." >> "$LOG"
   run_to 25 colab stop -s "$SESS" >> "$LOG" 2>&1 || true
-  run_to 25 /Users/akshat/.local/share/uv/tools/google-colab-cli/bin/python -c "
+  run_to 25 "$COLAB_PY" -c "
 import os
 from colab_cli.common import state
 keep = set(x for x in os.environ.get('PRE_EXISTING_EPS', '').split(',') if x)

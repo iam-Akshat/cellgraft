@@ -9,3 +9,5 @@ build/
 .ipynb_checkpoints/
 data/cellgraft.relate/.relate.writer
 data/cellgraft.relate/wal/.relate.writer
+# Local secrets written by `elevenlabs onboard`
+/.env

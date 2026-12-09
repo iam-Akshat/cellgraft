@@ -2,7 +2,7 @@
 # Resumable, timeout-hardened Colab GPU driver for CellGraft arXiv robustness suite (64 prompts).
 set -u
 
-ROOT="/Users/akshat/Developer/cellgraft"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SESS="cg-robust"
 LOG="$ROOT/.tmp/robustness_driver.log"
 LOCAL_JSONL="$ROOT/.tmp/robustness_results.jsonl"
@@ -12,7 +12,7 @@ REMOTE_LOG="$ROOT/.tmp/robustness_remote.log"
 MANIFEST="$ROOT/pipeline/manifest_robustness.json"
 SCRIPT="$ROOT/pipeline/run_robustness.py"
 LAUNCHER="$ROOT/pipeline/launch_robustness.py"
-COLAB_PY="/Users/akshat/.local/share/uv/tools/google-colab-cli/bin/python"
+COLAB_PY="${COLAB_PY:-$HOME/.local/share/uv/tools/google-colab-cli/bin/python}"
 
 mkdir -p "$ROOT/.tmp"
 touch "$LOCAL_JSONL"

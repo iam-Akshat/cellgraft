@@ -11,6 +11,7 @@ dependencies = ["relate-db==1.5.0"]
 mcp = ["mcp>=2,<3"]
 build = ["anndata>=0.10", "numpy>=1.26"]
 notebook = ["pandas>=2", "matplotlib>=3.8", "jupyterlab>=4"]
+tts = ["elevenlabs>=1", "python-dotenv>=1"]
 
 [project.scripts]
 cellgraft = "cellgraft.cli:main"
