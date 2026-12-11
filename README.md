@@ -2,6 +2,8 @@
 
 **Test whether a virtual human cell actually reads its biological knowledge graph—by blindfolding genes, transplanting neighborhoods across pathways, and dissecting graph-driven phase transitions inside one embedded Relate store.**
 
+**Live Demo:** [iam-akshat.github.io/cellgraft](https://iam-akshat.github.io/cellgraft/) *(Interactive Story, Live Edgetic Simulator, and Relate 1.5.0 WebAssembly Cypher 25 Console — runs directly in your browser)*
+
 Google DeepMind's [CellGemma](https://huggingface.co/google/cellgemma-e4b) predicts how a K562 human cell responds to a CRISPR gene knockdown from two inputs: the gene's **name**, and its **20-partner STRING protein-interaction ego-subgraph**.
 
 **We tested the graph instead of trusting it.** We renamed 59 critical human genes to `OR1A1`—an olfactory smell receptor that is completely turned OFF (`0.000` expression) in K562 blood cells and absent from Replogle's CRISPR screen—and fed CellGemma *only* their STRING interaction subgraph. Blinded to `OR1A1`, CellGemma still matched real wet-lab Replogle K562 CRISPR responses at mean cosine **`+0.773`** (vs **`+0.785`** with real gene names; **45 / 59** within ≤1-hop Top-10 out of 2,058 lab knockdowns, median rank **#6 direct / #2 1-hop**). Removing the graph (`name_only`) collapsed retrieval from median rank **#4 → #296** (paired Wilcoxon `p = 0.0068`).
@@ -70,7 +72,7 @@ Three distinct biological graphs collide on the same 20,413 `:Gene` nodes: (1) t
 - **Densely screened complexes:** When 17–19 of a gene's 20 STRING neighbors are already in Replogle K562, simple 1-hop neighbor averaging matches CellGemma. CellGemma's verified edge is in **sparse neighborhoods (`≤4` Replogle neighbors, `n = 17`)**: **`+0.701` vs `+0.525`** (**12 / 17 wins**, Wilcoxon `p = 0.0153`).
 - **Null-prior fallback:** **16 / 59** blinded runs stay near the empty-`OR1A1` K562 erythroid baseline (`cos_vs_null ≥ 0.45`, e.g., `GAB2`, `VPS29`, `DLD`, `EIF5A`). Every `:Run` stores `cos_vs_null` and `kg_specificity` so weak subgraphs are flagged explicitly (`cellgraft ask null_prior_failures`).
 - **Unscreened gene blinding (`n = 8`):** 4 / 8 (`ERN1`, `LMO2`, `PSMB8`, `CDK4`) agree strongly (`10–11 / 20` shared top UP genes) when blinded to `OR1A1`, while 4 / 8 diverge—showing gene-name priors still influence unscreened targets.
-- **Scope & robustness:** Phase 1 runs K562 control cell 0 with greedy decoding and Stage 1 ranked `+GENE/-GENE` tokens (Stage 2 `ExpressionDecoder` raw deltas degraded retrieval rank in Phase 0). Multi-cell (`cells 0–4`, `n = 5`) and multi-placeholder (`OR1A1`, `OR2M7`, `OR51E2`) invariance checks confirm the core effects replicate across cells and silent placeholders — see [docs/results.md](docs/results.md) and [docs/robustness.md](docs/robustness.md).
+- **Scope & robustness:** Phase 1 runs K562 control cell 0 with greedy decoding and Stage 1 ranked `+GENE/-GENE` tokens (Stage 2 `ExpressionDecoder` raw deltas degraded retrieval rank in Phase 0). Multi-cell (`cells 0–4`, `n = 5`) and multi-placeholder (`OR1A1`, `TAS2R1`, `OR51E2`) invariance checks confirm the core effects replicate across cells and silent placeholders — see [docs/results.md](docs/results.md) and [docs/robustness.md](docs/robustness.md).
 
 ## Repo map
 
